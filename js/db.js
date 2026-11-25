@@ -1,6 +1,7 @@
 import { GOOGLE_SHEETS_WEBAPP_URL, DEFAULT_SETTINGS, STORAGE_PREFIX } from './config.js';
 import { generateYearCode } from './utils/codes.js';
 import { formatISO, formatTime, parseDate } from './utils/dates.js';
+import { syncManager } from './sync.js';
 
 let mode = 'localStorage';
 let webAppUrl = '';
@@ -74,6 +75,10 @@ export const db = {
 
     if (candidateUrl && candidateUrl !== 'REPLACE_ME_WITH_APPS_SCRIPT_WEBAPP_URL' && candidateUrl.startsWith('https://')) {
       webAppUrl = candidateUrl;
+      if (typeof navigator.onLine === 'boolean' && !navigator.onLine) {
+        mode = 'localStorage';
+        return 'localStorage';
+      }
       try {
         const ping = await callSheetsApi('ping');
         if (ping && ping.success) {
@@ -99,6 +104,41 @@ export const db = {
 
   setWebAppUrl(url) {
     webAppUrl = (url || '').trim();
+    if (webAppUrl && webAppUrl.startsWith('https://')) {
+      mode = 'google-sheets';
+    }
+  },
+
+  /**
+   * Test connection to Google Sheets Web App
+   * @returns {Promise<{success: boolean, message: string}>}
+   */
+  async testConnection() {
+    if (!webAppUrl || webAppUrl === 'REPLACE_ME_WITH_APPS_SCRIPT_WEBAPP_URL') {
+      return { success: false, message: 'No valid Web App URL configured.' };
+    }
+    try {
+      const res = await callSheetsApi('ping');
+      if (res && res.success) {
+        mode = 'google-sheets';
+        return { success: true, message: 'Connection successful!' };
+      }
+      return { success: false, message: 'Unexpected response from server.' };
+    } catch (e) {
+      return { success: false, message: e.message || 'Connection failed.' };
+    }
+  },
+
+  /**
+   * Batch sync offline operations to Google Sheets
+   * @param {Array<Object>} operations
+   * @returns {Promise<any>}
+   */
+  async batchSync(operations) {
+    if (!operations || operations.length === 0) {
+      return { success: true, result: { processed: 0, total: 0 } };
+    }
+    return await callSheetsApi('batchSync', { operations });
   },
 
   /**
@@ -106,7 +146,7 @@ export const db = {
    * @returns {Promise<Object>}
    */
   async getSettings() {
-    if (mode === 'google-sheets') {
+    if (mode === 'google-sheets' && navigator.onLine) {
       try {
         const res = await callSheetsApi('getSettings');
         if (res && res.settings) {
@@ -136,10 +176,10 @@ export const db = {
     setLocal(KEY_SETTINGS, merged);
 
     if (updates.googleSheetsUrl !== undefined) {
-      webAppUrl = (updates.googleSheetsUrl || '').trim();
+      this.setWebAppUrl(updates.googleSheetsUrl);
     }
 
-    if (mode === 'google-sheets' || (webAppUrl && webAppUrl !== 'REPLACE_ME_WITH_APPS_SCRIPT_WEBAPP_URL')) {
+    if (webAppUrl && webAppUrl !== 'REPLACE_ME_WITH_APPS_SCRIPT_WEBAPP_URL' && navigator.onLine) {
       try {
         await callSheetsApi('updateSettings', { settings: updates });
         mode = 'google-sheets';
@@ -195,7 +235,7 @@ export const db = {
       notes: tx.notes || ''
     };
 
-    // Save locally
+    // Save locally for instant zero-latency UI
     const list = getLocal(KEY_TX, []);
     list.unshift(newRecord);
     setLocal(KEY_TX, list);
@@ -206,15 +246,11 @@ export const db = {
     // Upsert customer info
     await this.upsertCustomer(newRecord.name, newRecord.phone);
 
-    // Sync to Google Sheets
-    if (mode === 'google-sheets') {
-      try {
-        const res = await callSheetsApi('addTransaction', { transaction: newRecord });
-        if (res && res.transaction) {
-          return res.transaction;
-        }
-      } catch (e) {
-        console.warn('Failed to add transaction to Google Sheets, saved in local buffer:', e);
+    // Queue for Google Sheets sync
+    if (webAppUrl && webAppUrl !== 'REPLACE_ME_WITH_APPS_SCRIPT_WEBAPP_URL') {
+      syncManager.enqueue('addTransaction', { transaction: newRecord });
+      if (navigator.onLine) {
+        syncManager.syncNow({ silent: true }).catch((err) => console.warn('Auto-sync error:', err));
       }
     }
 
@@ -228,12 +264,34 @@ export const db = {
    * @returns {Promise<Array<Object>>}
    */
   async getTransactions(year = new Date().getFullYear(), includeDeleted = false) {
-    if (mode === 'google-sheets') {
+    if (mode === 'google-sheets' && navigator.onLine) {
       try {
+        // If there's an outbox queue, flush it first so Sheets is up to date
+        if (syncManager.getPendingCount() > 0) {
+          await syncManager.syncNow({ silent: true });
+        }
+
         const res = await callSheetsApi('getTransactions', { year, includeDeleted });
         if (res && Array.isArray(res.transactions)) {
-          setLocal(KEY_TX, res.transactions);
-          return res.transactions;
+          // If queue still has pending items, merge them so unsynced data isn't hidden
+          const pendingOps = syncManager.getQueue();
+          const pendingAdds = pendingOps
+            .filter(op => op.type === 'addTransaction' && op.payload && op.payload.transaction)
+            .map(op => op.payload.transaction);
+
+          const combined = [...pendingAdds, ...res.transactions];
+          // Deduplicate by code
+          const seen = new Set();
+          const deduplicated = [];
+          for (const item of combined) {
+            if (!seen.has(item.code)) {
+              seen.add(item.code);
+              deduplicated.push(item);
+            }
+          }
+
+          setLocal(KEY_TX, deduplicated);
+          return deduplicated;
         }
       } catch (e) {
         console.warn('Sheets getTransactions failed, using local fallback:', e);
@@ -272,11 +330,10 @@ export const db = {
       setLocal(KEY_TX, list);
     }
 
-    if (mode === 'google-sheets') {
-      try {
-        await callSheetsApi('updateTransaction', { code, updates });
-      } catch (e) {
-        console.warn('Sheets updateTransaction failed:', e);
+    if (webAppUrl && webAppUrl !== 'REPLACE_ME_WITH_APPS_SCRIPT_WEBAPP_URL') {
+      syncManager.enqueue('updateTransaction', { code, updates });
+      if (navigator.onLine) {
+        syncManager.syncNow({ silent: true }).catch((err) => console.warn('Auto-sync error:', err));
       }
     }
   },
@@ -296,11 +353,10 @@ export const db = {
       setLocal(KEY_TX, list);
     }
 
-    if (mode === 'google-sheets') {
-      try {
-        await callSheetsApi('deleteTransaction', { code, reason });
-      } catch (e) {
-        console.warn('Sheets deleteTransaction failed:', e);
+    if (webAppUrl && webAppUrl !== 'REPLACE_ME_WITH_APPS_SCRIPT_WEBAPP_URL') {
+      syncManager.enqueue('deleteTransaction', { code, reason: reason || 'Staff deleted' });
+      if (navigator.onLine) {
+        syncManager.syncNow({ silent: true }).catch((err) => console.warn('Auto-sync error:', err));
       }
     }
   },
@@ -315,11 +371,10 @@ export const db = {
     list = list.filter(t => t.code !== code);
     setLocal(KEY_TX, list);
 
-    if (mode === 'google-sheets') {
-      try {
-        await callSheetsApi('purgeTransaction', { code, year });
-      } catch (e) {
-        console.warn('Sheets purgeTransaction failed:', e);
+    if (webAppUrl && webAppUrl !== 'REPLACE_ME_WITH_APPS_SCRIPT_WEBAPP_URL') {
+      syncManager.enqueue('purgeTransaction', { code, year });
+      if (navigator.onLine) {
+        syncManager.syncNow({ silent: true }).catch((err) => console.warn('Auto-sync error:', err));
       }
     }
   },
@@ -340,11 +395,10 @@ export const db = {
     // Reset settings counter
     await this.updateSettings({ counter: 0, counterYear: year });
 
-    if (mode === 'google-sheets') {
-      try {
-        await callSheetsApi('clearTestData', { year });
-      } catch (e) {
-        console.warn('Sheets clearTestData failed:', e);
+    if (webAppUrl && webAppUrl !== 'REPLACE_ME_WITH_APPS_SCRIPT_WEBAPP_URL') {
+      syncManager.enqueue('clearTestData', { year });
+      if (navigator.onLine) {
+        syncManager.syncNow({ silent: true }).catch((err) => console.warn('Auto-sync error:', err));
       }
     }
   },
@@ -374,11 +428,10 @@ export const db = {
     cashflows.unshift(record);
     setLocal(KEY_CASHFLOW, cashflows);
 
-    if (mode === 'google-sheets') {
-      try {
-        await callSheetsApi('addCashflow', { entry: record });
-      } catch (e) {
-        console.warn('Sheets addCashflow failed:', e);
+    if (webAppUrl && webAppUrl !== 'REPLACE_ME_WITH_APPS_SCRIPT_WEBAPP_URL') {
+      syncManager.enqueue('addCashflow', { entry: record });
+      if (navigator.onLine) {
+        syncManager.syncNow({ silent: true }).catch((err) => console.warn('Auto-sync error:', err));
       }
     }
 
@@ -390,7 +443,7 @@ export const db = {
    * @param {number} [limit=100]
    */
   async getCashflow(limit = 100) {
-    if (mode === 'google-sheets') {
+    if (mode === 'google-sheets' && navigator.onLine) {
       try {
         const res = await callSheetsApi('getCashflow', { limit });
         if (res && Array.isArray(res.cashflow)) {
@@ -412,7 +465,7 @@ export const db = {
    * @returns {Promise<Object>}
    */
   async getRecap(year = new Date().getFullYear()) {
-    if (mode === 'google-sheets') {
+    if (mode === 'google-sheets' && navigator.onLine) {
       try {
         const res = await callSheetsApi('getRecap', { year });
         if (res && res.recap) return res.recap;

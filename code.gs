@@ -1,6 +1,6 @@
 /**
  * Ayah's Dry Clean and Laundry — Google Apps Script Backend (code.gs)
- * Version: 2.2
+ * Version: 2.3 (Batch Sync & Offline Resilience)
  */
 
 const TIMEZONE = "Asia/Manila";
@@ -70,6 +70,11 @@ function handleRequest(e) {
         responseData = { success: true, entry: addCashflow(postData.entry || {}) };
         break;
 
+      case "batchSync":
+        // Process bulk offline changes in a single request
+        responseData = { success: true, result: processBatchSync(postData.operations || []) };
+        break;
+
       case "getRecap":
         const recapYear = params.year || postData.year || new Date().getFullYear();
         responseData = { success: true, recap: calculateRecap(recapYear) };
@@ -93,7 +98,45 @@ function handleRequest(e) {
 }
 
 // -----------------------------------------------------------------------------
-// Sheet Provisioning
+// Batch Sync Processor
+// -----------------------------------------------------------------------------
+
+function processBatchSync(operations) {
+  let count = 0;
+  for (let i = 0; i < operations.length; i++) {
+    const op = operations[i];
+    const type = op.type;
+    const payload = op.payload || {};
+
+    try {
+      if (type === "addTransaction") {
+        addTransaction(payload.transaction || payload);
+        count++;
+      } else if (type === "updateTransaction") {
+        updateTransaction(payload.code, payload.updates || {});
+        count++;
+      } else if (type === "deleteTransaction") {
+        deleteTransaction(payload.code, payload.reason || "Staff deleted");
+        count++;
+      } else if (type === "purgeTransaction") {
+        purgeTransaction(payload.code, payload.year);
+        count++;
+      } else if (type === "clearTestData") {
+        clearTestData(payload.year);
+        count++;
+      } else if (type === "addCashflow") {
+        addCashflow(payload.entry || payload);
+        count++;
+      }
+    } catch (err) {
+      console.warn("Error processing batch op:", err);
+    }
+  }
+  return { processed: count, total: operations.length };
+}
+
+// -----------------------------------------------------------------------------
+// Sheet Provisioning & Settings
 // -----------------------------------------------------------------------------
 
 function getOrCreateYearSheet(year) {
@@ -175,10 +218,6 @@ function getOrCreateCashflowSheet() {
   return sheet;
 }
 
-// -----------------------------------------------------------------------------
-// Settings Functions
-// -----------------------------------------------------------------------------
-
 function getSettings() {
   const sheet = getSettingsSheet();
   const data = sheet.getDataRange().getValues();
@@ -226,6 +265,21 @@ function updateSettings(newSettings) {
 // Transaction Functions
 // -----------------------------------------------------------------------------
 
+function getCounterFromCode(code) {
+  if (!code || typeof code !== "string") return 0;
+  const parts = code.split("-");
+  if (parts.length < 2) return 0;
+  const match = parts[1].match(/^([A-Z]+)(\d+)$/);
+  if (!match) return 0;
+  const letters = match[1];
+  const num = parseInt(match[2], 10) || 0;
+  let block = 0;
+  for (let i = 0; i < letters.length; i++) {
+    block = block * 26 + (letters.charCodeAt(i) - 64);
+  }
+  return (block - 1) * 999 + num;
+}
+
 function generateYearCode(year, counter) {
   const yy = String(year).slice(-2);
   const safeCounter = Math.max(1, parseInt(counter, 10) || 1);
@@ -245,7 +299,7 @@ function generateYearCode(year, counter) {
 
 function addTransaction(tx) {
   const settings = getSettings();
-  const now = new Date();
+  const now = tx.createdAt ? new Date(tx.createdAt) : new Date();
   const currentYear = now.getFullYear();
 
   let nextCounter = Number(settings.counter) || 0;
@@ -254,11 +308,12 @@ function addTransaction(tx) {
   }
   nextCounter += 1;
 
+  // Use code generated while offline if provided, otherwise generate fresh
   const code = tx.code || generateYearCode(currentYear, nextCounter);
   const sheet = getOrCreateYearSheet(currentYear);
 
-  const dateStr = Utilities.formatDate(now, TIMEZONE, "yyyy-MM-dd");
-  const timeStr = Utilities.formatDate(now, TIMEZONE, "HH:mm:ss");
+  const dateStr = tx.date || Utilities.formatDate(now, TIMEZONE, "yyyy-MM-dd");
+  const timeStr = tx.time || Utilities.formatDate(now, TIMEZONE, "HH:mm:ss");
 
   const isPaid = Boolean(tx.paid);
   const paidAtStr = isPaid
@@ -279,14 +334,15 @@ function addTransaction(tx) {
     isPaid ? "PAID" : "UNPAID",
     paidAtStr,
     tx.status || "Received",
-    "ACTIVE",
-    "",
-    "",
+    tx.recordStatus || "ACTIVE",
+    tx.deleteReason || "",
+    tx.deletedAt ? Utilities.formatDate(new Date(tx.deletedAt), TIMEZONE, "yyyy-MM-dd HH:mm:ss") : "",
     tx.notes || ""
   ];
 
   sheet.appendRow(row);
-  updateSettings({ counter: nextCounter, counterYear: currentYear });
+  const codeCounter = getCounterFromCode(code);
+  updateSettings({ counter: Math.max(nextCounter, codeCounter), counterYear: currentYear });
 
   return {
     code: code,
@@ -299,9 +355,9 @@ function addTransaction(tx) {
     weight: tx.weight,
     price: tx.price,
     paid: isPaid,
-    paidAt: isPaid ? now.getTime() : null,
+    paidAt: isPaid ? (tx.paidAt || now.getTime()) : null,
     status: tx.status || "Received",
-    recordStatus: "ACTIVE"
+    recordStatus: tx.recordStatus || "ACTIVE"
   };
 }
 
@@ -417,15 +473,15 @@ function clearTestData(year) {
 }
 
 // -----------------------------------------------------------------------------
-// Cash Flow (Petty Cash, Deliveries & Expenses)
+// Cashflow Functions
 // -----------------------------------------------------------------------------
 
 function addCashflow(entry) {
   const sheet = getOrCreateCashflowSheet();
-  const now = new Date();
-  const dateStr = Utilities.formatDate(now, TIMEZONE, "yyyy-MM-dd");
-  const timeStr = Utilities.formatDate(now, TIMEZONE, "HH:mm:ss");
-  const entryId = "CF-" + now.getTime().toString(36).toUpperCase();
+  const now = entry.createdAt ? new Date(entry.createdAt) : new Date();
+  const dateStr = entry.date || Utilities.formatDate(now, TIMEZONE, "yyyy-MM-dd");
+  const timeStr = entry.time || Utilities.formatDate(now, TIMEZONE, "HH:mm:ss");
+  const entryId = entry.entryId || ("CF-" + now.getTime().toString(36).toUpperCase());
 
   const row = [
     entryId,

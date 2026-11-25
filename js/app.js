@@ -1,5 +1,6 @@
 import { db } from './db.js';
 import { state } from './state.js';
+import { syncManager } from './sync.js';
 import { initHeader } from './ui/header.js';
 import { initForm } from './ui/form.js';
 import { initTable, renderTable } from './ui/table.js';
@@ -53,19 +54,29 @@ async function boot() {
   // 4. Fetch initial transactions for current year
   await refreshAllData();
 
-  // 5. Initialize UI Modules
+  // 5. Initialize Sync Manager
+  syncManager.init(db);
+
+  // 6. Initialize UI Modules
   initHeader(state);
   initForm(state, db);
   initTable(state, db);
   initBir(state, db);
   initSettings(state, db);
 
-  // 6. State change subscriptions
+  // 7. State change subscriptions
   state.subscribe((s) => {
     renderTable(s);
   });
 
-  // 7. Hide loading banner
+  // 8. Register Service Worker for offline capability & PWA install
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch((err) => {
+      console.warn('Service Worker registration skipped:', err);
+    });
+  }
+
+  // 9. Hide loading banner
   const loadingBanner = document.getElementById('loadingBanner');
   if (loadingBanner) {
     loadingBanner.style.display = 'none';

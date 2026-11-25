@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Ayah's Dry Clean and Laundry</title>
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#1F6F78">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
 
   <!-- Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -44,7 +48,14 @@
           <p class="tagline">Wash, dry, fold, repeat.</p>
         </div>
       </div>
-      <button class="icon-btn settings-btn" id="settingsBtn" title="Shop Settings & Management" aria-label="Settings">⚙️</button>
+      <div class="header-actions">
+        <div class="sync-status-pill is-synced" id="syncStatusPill" role="status" aria-live="polite">
+          <span class="sync-dot"></span>
+          <span class="sync-status-text" id="syncStatusText">Synced</span>
+          <button type="button" class="btn-sync-now" id="btnSyncNow" title="Sync pending changes now" style="display: none;">Sync Now</button>
+        </div>
+        <button class="icon-btn settings-btn" id="settingsBtn" title="Shop Settings & Management" aria-label="Settings">⚙️</button>
+      </div>
     </header>
 
     <!-- COUNTER VIEW (Customer-Facing & Staff Workspace) -->

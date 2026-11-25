@@ -5,6 +5,7 @@ import { formatPHP } from '../utils/currency.js';
 import { formatISO, formatDateTime } from '../utils/dates.js';
 import { openBirView } from './bir.js';
 import { CASHFLOW_CATEGORIES } from '../config.js';
+import { syncManager } from '../sync.js';
 
 let appState = null;
 let appDb = null;
@@ -188,13 +189,26 @@ export async function openSettings(state) {
       </div>
     </div>
 
-    <!-- Google Sheets Database -->
+    <!-- Google Sheets Database & Offline Sync -->
     <div class="settings-group">
-      <h3>Google Sheets Database API</h3>
+      <h3>☁️ Google Sheets Cloud Sync</h3>
       <div class="settings-field">
         <label for="setSheetsUrl">Apps Script Web App URL</label>
         <input type="url" id="setSheetsUrl" placeholder="https://script.google.com/macros/s/.../exec" value="${escapeHtml(s.googleSheetsUrl || '')}">
       </div>
+      <div style="display:flex; justify-content:space-between; align-items:center; margin:8px 0; font-size:0.85rem;">
+        <span>Offline Outbox Queue:</span>
+        <strong id="settingsPendingCount">${syncManager.getPendingCount()} pending changes</strong>
+      </div>
+      <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-top:8px;">
+        <button type="button" class="btn-primary" id="btnSettingsSyncNow" style="min-height:38px; font-size:0.85rem;">
+          🔄 Sync Now
+        </button>
+        <button type="button" class="btn-secondary" id="btnTestSheetsConn" style="min-height:38px; font-size:0.85rem;">
+          ⚡ Test Connection
+        </button>
+      </div>
+      <span class="help-text">Drop-offs work 100% offline. Records are queued locally and automatically sync to Google Sheets whenever internet is connected.</span>
     </div>
 
     <!-- Testing & Maintenance -->
@@ -272,6 +286,24 @@ export async function openSettings(state) {
         openSettings(appState);
       }
     });
+  });
+
+  // Wire Sync Now Button in Settings
+  sidebar.querySelector('#btnSettingsSyncNow')?.addEventListener('click', async () => {
+    await syncManager.syncNow({ interactive: true });
+    const countEl = document.getElementById('settingsPendingCount');
+    if (countEl) countEl.textContent = `${syncManager.getPendingCount()} pending changes`;
+  });
+
+  // Wire Test Connection Button
+  sidebar.querySelector('#btnTestSheetsConn')?.addEventListener('click', async () => {
+    showToast('Testing Google Sheets connection...', 'info', 2000);
+    const result = await appDb.testConnection();
+    if (result.success) {
+      showToast('Google Sheets connection verified!', 'success');
+    } else {
+      showToast(`Connection failed: ${result.message}`, 'error', 5000);
+    }
   });
 
   // Attach change listeners to standard inputs

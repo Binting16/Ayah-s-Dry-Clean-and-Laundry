@@ -2,13 +2,25 @@
 
 > **"Wash, dry, fold, repeat."**
 
-A lightweight, robust, and scalable transaction logging and management system for laundry and dry cleaning operations in the Philippines.
+A lightweight, robust, offline-first transaction logging and management system for laundry and dry cleaning operations in the Philippines.
 
-Designed specifically for counter staff with intuitive touch controls, automated timestamping, and a dedicated BIR records view.
+Designed specifically for counter staff with intuitive touch controls, automated timestamping, complete zero-internet offline operation, and a dedicated BIR records view.
 
 ---
 
 ## 🚀 Features
+
+- **100% Offline-First & Progressive Web App (PWA)**:
+  - **Works Without Internet**: Cashiers can continue logging drop-offs, marking payments, releasing orders, and logging expenses even during complete internet or power outages.
+  - **Zero Latency**: Every action updates the interface instantaneously (0ms lag) using local storage.
+  - **Persistent Outbox Sync Queue**: All offline modifications are queued in `ayah-laundry:sync_queue`.
+  - **Auto-Sync on Reconnect**: Listens for network restoration (`window.online`, tab refocus) and automatically batch-syncs all queued changes to Google Sheets without user intervention.
+  - **Top Header Sync Status Pill**:
+    - 🟢 `☁️ Synced` — All transactions up to date in Google Sheets.
+    - 🟡 `🟡 N Unsynced [Sync Now]` — Offline changes pending with one-click manual sync.
+    - 🔴 `🔴 Offline (N pending)` — Clear visual indicator when connection is unavailable.
+    - 🔄 `🔄 Syncing...` — Active batch transmission.
+  - **Installable PWA**: Installable as a standalone app on Windows, macOS, Android, and iOS/iPad via `manifest.json` and `sw.js`.
 
 - **Intuitive Counter Intake (Laundry Log View)**:
   - Big, touch-friendly inputs designed for less computer-literate staff.
@@ -22,7 +34,7 @@ Designed specifically for counter staff with intuitive touch controls, automated
   - Daily collections are kept **strictly private** inside the Settings drawer so customers looking over the counter cannot see shop revenues.
   - **Daily Shift & Cash Drawer Reconciliation**: Displays `Collected Today`, `Petty Cash Out`, and `Net Cash in Drawer`.
   - **Cash In & Out (Petty Cash & Delivery Tracker)**: Log rider delivery fees, Shopee/Lazada parcels, gas refills, and detergent purchases with notes.
-  - **Testing & Reset Tools**: Dedicated `Clear All Test Data` button and `Reset Code Counter` control to easily wipe test transactions before opening.
+  - **Cloud Sync & Testing Tools**: Dedicated `🔄 Sync Now` trigger, `⚡ Test Connection` button, `Clear All Test Data`, and `Reset Code Counter`.
 
 - **Dedicated BIR & Financial Records View**:
   - Independent accounting and tax compliance view, hidden securely inside Settings away from counter customers.
@@ -40,7 +52,7 @@ Designed specifically for counter staff with intuitive touch controls, automated
 - **Google Sheets as Cloud Database**:
   - Automatically provisions dedicated tabs per calendar year (e.g. `2026`) and `Cashflow`.
   - Automatic daily, weekly, monthly, and yearly sales totals.
-  - Complete zero-failure offline fallback using `localStorage`.
+  - High-performance `batchSync` endpoint to transmit entire offline shifts in a single fast request.
 
 ---
 
@@ -54,20 +66,29 @@ Designed specifically for counter staff with intuitive touch controls, automated
 6. Click the gear icon next to "Select type" and choose **Web app**:
    - **Description**: `Ayah Laundry Database API`
    - **Execute as**: `Me`
-   - **Who has access**: `Anyone` *(Crucial so GitHub Pages can sync without complex login)*
+   - **Who has access**: `Anyone` *(Crucial so the client can sync without complex login)*
 7. Click **Deploy**, review permissions, and grant access.
 8. Copy the **Web app URL** (e.g., `https://script.google.com/macros/s/.../exec`).
 9. In the Ayah Laundry app:
     - Click **Settings (⚙️)** in the top right.
-    - Paste the URL into **Apps Script Web App URL** and it saves automatically!
-    - *(Alternatively, paste it into `js/config.js` as `GOOGLE_SHEETS_WEBAPP_URL`)*.
+    - Paste the URL into **Apps Script Web App URL** under **☁️ Google Sheets Cloud Sync**.
+    - Click **⚡ Test Connection** to verify!
+
+---
+
+## 📱 PWA & Offline Installation
+
+1. Open the web application in Google Chrome, Edge, Safari, or mobile browser.
+2. Click the **Install** or **Add to Home screen** icon in the address bar.
+3. The app can now launch from your desktop or phone home screen with zero internet required.
+4. When you work offline, receipt codes continue generating sequentially (`26-A1`, `26-A2`...) and all changes queue safely. As soon as Wi-Fi or mobile data reconnects, the header pill turns green (`☁️ Synced`) automatically!
 
 ---
 
 ## 🖨️ Thermal Receipt Printing Setup
 
 1. Click **Settings (⚙️)** in the top right.
-2. Under **Printing Preferences**, select:
+2. Under **Business Details**, select **Printer Format**:
    - **Standard A4 / Letter Paper**
    - **Thermal POS (80mm width)**
    - **Thermal POS (58mm width)**
