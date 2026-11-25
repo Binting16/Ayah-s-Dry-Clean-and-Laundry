@@ -1,65 +1,48 @@
-# Ayah's Dry Clean & Laundry — Full Architecture & Implementation Spec (v2.2)
+# Ayah's Dry Clean & Laundry — Full Architecture & Implementation Spec (v2.3)
 
 > **Purpose**: This document is a self-contained, complete blueprint for an AI model or software engineer to implement. It covers every file, schema, Google Apps Script backend (`code.gs`), frontend UI component, and state transition. No external context is required.
 
 ---
 
-## 1. Executive Summary & Key Architectural Updates (v2.2)
+## 1. Executive Summary & Key Architectural Updates (v2.3)
 
-### What Changed in v2.2:
+### What Changed in v2.3:
 
-1. **Brand Tagline & Developer Watermark**
-   - Brand tagline updated across header and receipts:
-     `Wash, dry, fold, repeat.` (replaces *"Track every drop-off, from Received to Released."*).
-   - Discreet footer watermark at the bottom of the counter screen:
-     `Made by Jan Vincent "Binting" Aningat`.
+1. **True Offline-First Architecture (Zero-Internet Intakes)**
+   - The app can be used 100% offline without an active internet connection.
+   - Staff can continue to:
+     - Create new drop-offs (with auto-generated sequential codes `26-A1`, `26-A2`).
+     - Mark orders as Paid / Unpaid (with automatic timestamps).
+     - Update order status (Received → Ongoing → Finished → Released).
+     - Soft-delete orders or log Petty Cash / Delivery expenses.
+   - All mutations are saved immediately to local storage and queued in an **Outbox Sync Queue** (`ayah-laundry:sync_queue`).
 
-2. **Customer Privacy: Daily Collection Removed from Counter Screen**
-   - The sticky bottom bar (`Collected Today: ₱X,XXX`) is **removed from the public counter screen** so customers standing at the counter cannot see shop revenues.
-   - Transferred into the **Settings (⚙️) drawer** under a dedicated, private **"Daily Shift & Cash Summary"** section (and visible in the BIR & Financial view).
+2. **Automated & Manual Synchronization**
+   - **Auto-Sync on Reconnect**: Automatically listens to browser network events (`window.addEventListener('online')`) and immediately uploads all pending changes to Google Sheets when connection is restored.
+   - **Background Heartbeat**: If online and there are unsynced items, an automatic background sync checks every 60 seconds.
+   - **Manual "Sync Now" Option**: Staff can click a "Sync Now" button at any time to force an immediate sync.
+   - **Batch Sync in `code.gs`**: A new `batchSync` endpoint in Google Apps Script receives all queued offline actions in a single network request and processes them in bulk, preventing multiple slow individual HTTP calls.
 
-3. **Cash In & Out (Petty Cash & Delivery Expense Tracker)**
-   - Since the laundry is home-based and staff/household handles parcel deliveries, rider fees, gas refills, and detergent purchases:
-   - Added a **Cash Flow (In / Out)** logging tool accessible in Settings / Accounting:
-     - Fields: **Type** (Cash In / Cash Out), **Amount (₱)**, **Category** (*Delivery / Parcel*, *Gas & Electricity*, *Detergent / Supplies*, *Household / Other*), **Notes / Reference**, and **Timestamp**.
-     - Automatically logs to a dedicated `Cashflow` tab in Google Sheets and syncs with `localStorage`.
-     - Displays net daily cash balance: `Collections + Cash In - Cash Out = Cash in Drawer`.
+3. **Subtle Sync Status Pill in Header**
+   - Placed in the top header next to Settings (⚙️):
+     - `☁️ Synced`: Subtle green indicator when all data is synced with Google Sheets.
+     - `🟡 N Unsynced [Sync Now]`: Yellow warning pill when changes are saved locally but waiting for sync. Clicking triggers immediate sync.
+     - `🔴 Offline (N saved)`: Red pill when internet connection is lost.
+     - `🔄 Syncing...`: Animated state while data is being transmitted.
 
-4. **GCash & Maya Payment Details on Receipts**
-   - Settings includes optional fields:
-     - `gcashName` and `gcashNumber` (e.g. `Ayah L. / 0917 123 4567`)
-     - `mayaName` and `mayaNumber`
-   - When configured, printable receipts include a clean digital payment box:
-     ```
-     ─────────────────────────────
-     GCash / Maya Payments:
-     GCash: 0917 123 4567 (Ayah L.)
-     ─────────────────────────────
-     ```
+4. **Progressive Web App (PWA) Offline Installation**
+   - Added `manifest.json` and a Service Worker (`sw.js`).
+   - Counter staff can "Install" the app on any tablet, mobile phone, or desktop PC with an icon on their home screen or taskbar.
+   - The Service Worker pre-caches all CSS, JS, SVGs, and HTML shell so the application launches instantly even with zero network connection.
 
-5. **Customer-Facing Live Total Display (Drop-off Form)**
-   - High-contrast, large-type **Live Total Banner** directly on the intake form:
-     ```
-     ┌────────────────────────────────────────────────────────┐
-     │  TOTAL TO PAY:  ₱150                                   │
-     │  7.5 kg × ₱20/kg · Regular Service                     │
-     └────────────────────────────────────────────────────────┘
-     ```
-   - Automatically computes as staff types the weight or switches service type, giving customers clear, transparent pricing.
-
-6. **Year-Prefixed Transaction Codes (`YY-A1`, e.g., `26-A1`)**
-   - Sequential codes incorporate the two-digit fiscal year:
-     - 2026: `26-A1` through `26-A999`, then `26-B1` ...
-     - 2027: Automatically rolls over and restarts at `27-A1`.
-   - Settings provides a **Reset / Set Code Counter** tool to clear test counters.
-
-7. **Discrete BIR & Financial Records Access**
-   - No sensitive financial tabs visible on the main counter screen.
-   - Accessed via **Settings (⚙️) → "📋 Open BIR & Financial Records"**.
-   - Includes full annual/monthly recaps, master audit ledgers, CSV export, and individual **"🗑️ Purge"** / **"Clear All Test Data"** buttons.
-
-8. **100% Automated Date & Time Timestamping**
-   - Zero manual date or time entry on intake form; auto-stamped in Philippine Standard Time (`Asia/Manila`, UTC+8).
+5. **Customer Privacy & Shift Management (from v2.2)**
+   - Brand Tagline: `Wash, dry, fold, repeat.`
+   - Watermark at footer: `Made by Jan Vincent "Binting" Aningat`.
+   - Daily collection total is kept private inside the Settings drawer (`Daily Shift & Cash Drawer`).
+   - Petty cash flow tracker (for Shopee/Lazada parcel fees, rider deliveries, gas, detergent).
+   - GCash & Maya cashless payment numbers printed on customer receipts.
+   - Customer Live Total Banner on drop-off form (`TOTAL TO PAY: ₱150 · 7.5 kg × ₱20/kg`).
+   - Year-prefixed codes (`26-A1`) with automatic New Year rollover and reset tools.
 
 ---
 
@@ -68,32 +51,50 @@
 | Component | Technology | Rationale |
 |---|---|---|
 | Frontend Host | **GitHub Pages** (`https://binting16.github.io/`) | Static hosting, free, fast, zero build step |
-| Frontend Architecture | Vanilla JS (ES Modules), HTML5, CSS3 | Native browser execution, no npm/bundler required |
-| Primary Database | **Google Sheets + Google Apps Script (`code.gs`)** | Free, permanent cloud storage, direct spreadsheet access for accountant, no credit card required |
-| Offline Fallback | Browser `localStorage` | Guarantees intake continues during Philippine internet outages |
-| Receipt Printing | CSS `@media print` + Thermal Mode | Direct support for Standard A4/Letter and POS 58mm/80mm thermal rolls |
+| Offline Engine | **Service Worker (`sw.js`) + Cache API** | Enables opening and running the web app without internet |
+| App Manifest | **Web App Manifest (`manifest.json`)** | PWA installable on Android, iPad/iOS, Windows, Mac |
+| Local Storage & Outbox | **`localStorage` Outbox Queue** | Immediate UI responsiveness and offline persistence |
+| Primary Cloud Database | **Google Sheets + Google Apps Script (`code.gs`)** | Free cloud storage, accountant-friendly, no credit card required |
+| Synchronization | **Batch Web App API (`fetch` POST)** | Bulk transactional replay with CORS compliance |
+| Receipt Printing | CSS `@media print` + Thermal Mode | Standard A4 and POS 58mm/80mm thermal rolls |
 
 ---
 
 ## 3. Google Apps Script Backend (`code.gs`)
 
-### 3.1 Spreadsheet Tabs
+### 3.1 New Endpoint: `batchSync`
+The backend accepts a `batchSync` action containing an array of pending operations executed while offline:
 
-1. **Yearly Order Tabs (`2026`, `2027`)**:
-   `Code | Timestamp | Date | Time | Customer Name | Phone | Service | Weight (kg) | Rate (PHP) | Price (PHP) | Payment Status | Paid At | Order Status | Record Status | Delete Reason | Deleted At | Notes`
-2. **`Cashflow` Tab**:
-   `EntryID | Timestamp | Date | Time | Type (IN/OUT) | Amount (PHP) | Category | Notes`
-3. **`Settings` Tab**:
-   `Key | Value` (pricing, min weight, counter, business info, GCash/Maya info, Web App preferences)
+```json
+{
+  "action": "batchSync",
+  "year": 2026,
+  "operations": [
+    { "type": "addTransaction", "payload": { "transaction": { ... } } },
+    { "type": "updateTransaction", "payload": { "code": "26-A1", "updates": { "paid": true, "paidAt": 1732525400000 } } },
+    { "type": "deleteTransaction", "payload": { "code": "26-A2", "reason": "Staff mistake" } },
+    { "type": "addCashflow", "payload": { "entry": { ... } } }
+  ]
+}
+```
+
+Apps Script processes the array inside a single lock, appends rows or updates cells, and returns:
+```json
+{
+  "success": true,
+  "processedCount": 4,
+  "serverTime": 1732525405000
+}
+```
 
 ---
 
-### 3.2 Complete `code.gs` Source Code
+### 3.2 Complete `code.gs` Source Code (v2.3)
 
 ```javascript
 /**
  * Ayah's Dry Clean and Laundry — Google Apps Script Backend (code.gs)
- * Version: 2.2
+ * Version: 2.3 (Batch Sync & Offline Resilience)
  */
 
 const TIMEZONE = "Asia/Manila";
@@ -163,6 +164,11 @@ function handleRequest(e) {
         responseData = { success: true, entry: addCashflow(postData.entry || {}) };
         break;
 
+      case "batchSync":
+        // Process bulk offline changes in a single request
+        responseData = { success: true, result: processBatchSync(postData.operations || []) };
+        break;
+
       case "getRecap":
         const recapYear = params.year || postData.year || new Date().getFullYear();
         responseData = { success: true, recap: calculateRecap(recapYear) };
@@ -186,7 +192,39 @@ function handleRequest(e) {
 }
 
 // -----------------------------------------------------------------------------
-// Sheet Provisioning
+// Batch Sync Processor
+// -----------------------------------------------------------------------------
+
+function processBatchSync(operations) {
+  let count = 0;
+  for (let i = 0; i < operations.length; i++) {
+    const op = operations[i];
+    const type = op.type;
+    const payload = op.payload || {};
+
+    try {
+      if (type === "addTransaction") {
+        addTransaction(payload.transaction || payload);
+        count++;
+      } else if (type === "updateTransaction") {
+        updateTransaction(payload.code, payload.updates || {});
+        count++;
+      } else if (type === "deleteTransaction") {
+        deleteTransaction(payload.code, payload.reason || "Staff deleted");
+        count++;
+      } else if (type === "addCashflow") {
+        addCashflow(payload.entry || payload);
+        count++;
+      }
+    } catch (err) {
+      console.warn("Error processing batch op:", err);
+    }
+  }
+  return { processed: count, total: operations.length };
+}
+
+// -----------------------------------------------------------------------------
+// Sheet Provisioning & Settings
 // -----------------------------------------------------------------------------
 
 function getOrCreateYearSheet(year) {
@@ -268,10 +306,6 @@ function getOrCreateCashflowSheet() {
   return sheet;
 }
 
-// -----------------------------------------------------------------------------
-// Settings Functions
-// -----------------------------------------------------------------------------
-
 function getSettings() {
   const sheet = getSettingsSheet();
   const data = sheet.getDataRange().getValues();
@@ -338,7 +372,7 @@ function generateYearCode(year, counter) {
 
 function addTransaction(tx) {
   const settings = getSettings();
-  const now = new Date();
+  const now = tx.createdAt ? new Date(tx.createdAt) : new Date();
   const currentYear = now.getFullYear();
 
   let nextCounter = Number(settings.counter) || 0;
@@ -372,9 +406,9 @@ function addTransaction(tx) {
     isPaid ? "PAID" : "UNPAID",
     paidAtStr,
     tx.status || "Received",
-    "ACTIVE",
-    "",
-    "",
+    tx.recordStatus || "ACTIVE",
+    tx.deleteReason || "",
+    tx.deletedAt ? Utilities.formatDate(new Date(tx.deletedAt), TIMEZONE, "yyyy-MM-dd HH:mm:ss") : "",
     tx.notes || ""
   ];
 
@@ -392,9 +426,9 @@ function addTransaction(tx) {
     weight: tx.weight,
     price: tx.price,
     paid: isPaid,
-    paidAt: isPaid ? now.getTime() : null,
+    paidAt: isPaid ? (tx.paidAt || now.getTime()) : null,
     status: tx.status || "Received",
-    recordStatus: "ACTIVE"
+    recordStatus: tx.recordStatus || "ACTIVE"
   };
 }
 
@@ -510,15 +544,15 @@ function clearTestData(year) {
 }
 
 // -----------------------------------------------------------------------------
-// Cash Flow (Petty Cash, Deliveries & Expenses)
+// Cashflow Functions
 // -----------------------------------------------------------------------------
 
 function addCashflow(entry) {
   const sheet = getOrCreateCashflowSheet();
-  const now = new Date();
+  const now = entry.createdAt ? new Date(entry.createdAt) : new Date();
   const dateStr = Utilities.formatDate(now, TIMEZONE, "yyyy-MM-dd");
   const timeStr = Utilities.formatDate(now, TIMEZONE, "HH:mm:ss");
-  const entryId = "CF-" + now.getTime().toString(36).toUpperCase();
+  const entryId = entry.entryId || ("CF-" + now.getTime().toString(36).toUpperCase());
 
   const row = [
     entryId,
@@ -629,84 +663,89 @@ function calculateRecap(year) {
 
 ---
 
-## 4. UI Layout Blueprint (Customer-Facing & Clean)
+## 4. Frontend Offline Engine & Outbox Sync Pattern
 
+### 4.1 Sync Outbox Mechanism (`js/sync.js` / `js/db.js`)
+Whenever an action occurs:
+1. It is applied **immediately to local storage** (`ayah-laundry:transactions` or `ayah-laundry:cashflow`) so the UI updates instantly with zero latency.
+2. The mutation is pushed to the persistent **Outbox Queue** (`ayah-laundry:sync_queue`):
+   ```javascript
+   {
+     id: "mut_" + Date.now() + "_" + Math.random().toString(36).substr(2, 5),
+     type: "addTransaction" | "updateTransaction" | "deleteTransaction" | "addCashflow",
+     payload: { ... },
+     createdAt: Date.now()
+   }
+   ```
+3. If `navigator.onLine` is true and a Google Sheets URL is configured, a background sync is scheduled immediately.
+4. If offline, the queue remains safely stored in `localStorage` until internet connectivity is restored.
+
+### 4.2 Auto-Sync Triggers
+- **Network Event**: `window.addEventListener('online', () => triggerSync())`
+- **Visibility Event**: `document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') triggerSync(); })`
+- **Periodic Timer**: Checks every 60 seconds if `syncQueue.length > 0` and `navigator.onLine`.
+
+### 4.3 Header Sync Status Pill
+Positioned in the header next to the Settings (⚙️) button:
+
+```html
+<div class="sync-status-pill" id="syncStatusPill">
+  <span class="sync-dot"></span>
+  <span class="sync-text" id="syncStatusText">Synced</span>
+  <button class="sync-now-btn" id="btnSyncNow" style="display:none;">Sync Now</button>
+</div>
 ```
-┌──────────────────────────────────────────────────────────────┐
-│  HEADER                                                 ⚙️   │
-│  [Logo] Ayah's Dry Clean and Laundry                         │
-│  Wash, dry, fold, repeat.                                    │
-├──────────────────────────────────────────────────────────────┤
-│  NEW DROP-OFF FORM                                  [panel]  │
-│  ┌────────────────────────────────────────────────────────┐  │
-│  │  CUSTOMER LIVE TOTAL BANNER                            │  │
-│  │  TOTAL TO PAY:  ₱150                                   │  │
-│  │  7.5 kg × ₱20/kg · Regular Service                     │  │
-│  └────────────────────────────────────────────────────────┘  │
-│  ┌──────────────┐ ┌──────────────┐ ┌────────┐ ┌───────────┐  │
-│  │ Customer Name│ │  Cellphone   │ │ Weight │ │  Service  │  │
-│  └──────────────┘ └──────────────┘ └────────┘ └───────────┘  │
-│  ┌──────────────┐ ┌──────────────┐                           │
-│  │  Price (₱)   │ │Payment Status│   [ + Add Transaction ]   │
-│  └──────────────┘ └──────────────┘                           │
-├──────────────────────────────────────────────────────────────┤
-│  TRANSACTIONS TABLE                                 [panel]  │
-│  [Active Orders (12)]   [Released Orders (45)]               │
-│  ┌───────────────────────────────┐ 🔍 Search                 │
-│  │ Date range: [From] → [To]    │                           │
-│  └───────────────────────────────┘                           │
-│  ┌──────────────────────────────────────────────────────────┐│
-│  │ Code   │ Date & Time │ Customer │ Wt │ Price │ Paid │... ││
-│  │────────│─────────────│──────────│────│───────│──────│────││
-│  │ 26-A1  │ Nov 18 2:54 │ Juan...  │7.5 │ ₱150  │ Paid │... ││
-│  └──────────────────────────────────────────────────────────┘│
-└──────────────────────────────────────────────────────────────┘
-  FOOTER WATERMARK
-  Made by Jan Vincent "Binting" Aningat
-```
+
+**States:**
+- **Synced** (`.is-synced`): Subtle green dot, text: `☁️ Synced`.
+- **Pending Sync** (`.is-pending`): Yellow dot, text: `🟡 3 Unsynced`, displays `[Sync Now]` button. Clicking triggers immediate sync.
+- **Offline** (`.is-offline`): Red dot, text: `🔴 Offline (3 saved)`.
+- **Syncing** (`.is-syncing`): Blue spinning indicator, text: `🔄 Syncing...`.
 
 ---
 
-## 5. Component & Workflow Details
+## 5. PWA (Progressive Web App) Implementation
 
-### 5.1 Settings Drawer (⚙️) — Private Management Hub
+### 5.1 Web App Manifest (`manifest.json`)
+```json
+{
+  "name": "Ayah's Dry Clean & Laundry",
+  "short_name": "Ayah Laundry",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#F4F6F8",
+  "theme_color": "#1F6F78",
+  "icons": [
+    {
+      "src": "assets/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
+```
 
-Contains 5 clean, distinct sections:
-
-1. **Daily Shift & Cash Summary (Private)**:
-   - `Collected Today: ₱X,XXX` (N paid orders).
-   - `Petty Cash Expenses Today: ₱X,XXX`.
-   - `Net Drawer Balance: ₱X,XXX`.
-2. **Cash In & Out (Petty Cash / Parcel & Delivery)**:
-   - Quick form to record delivery payments, rider fees, gas, or detergent.
-   - Shows recent cash movements with notes.
-3. **Owner & Financial Records (Discrete Access)**:
-   - Button: `📋 Open BIR & Financial Records`
-   - Opens the full annual/monthly accounting view.
-4. **Digital Payments on Receipts (GCash / Maya)**:
-   - `GCash Name & Number`
-   - `Maya Name & Number`
-5. **Pricing & Database Settings**:
-   - Google Sheets Web App URL.
-   - Regular Rate, Express Rate, Minimum Weight.
-   - Business Name, Address, TIN, Phone, Print Format.
-   - `⚠️ Clear All Test Data` button and `Reset Code Counter` control.
-
-### 5.2 Printable Receipt with Cashless Payment Details
-
-Receipt includes:
-- Brand Name, Address, TIN, Phone
-- Order Code (`26-A1`), Date & Time
-- Customer Details, Service, Weight, Rate, Total Price, Payment Status
-- **GCash / Maya Box** (if set in settings):
-  `GCash: 0917 123 4567 (Ayah L.)`
-- Claim Notice: *"Please present this receipt when claiming laundry."*
-- Tagline: *"Wash, dry, fold, repeat."*
+### 5.2 Service Worker (`sw.js`)
+- Caches all application core assets on install:
+  - `index.html`
+  - `css/*.css`
+  - `js/*.js` (and submodules)
+  - `assets/*`
+  - Google Fonts CSS
+- Strategy: **Stale-While-Revalidate** for app files, **Network-Only with fallback** for API fetch calls to Google Sheets.
+- Allows staff to open and operate the app on a tablet with zero internet connection or during mobile network outages.
 
 ---
 
-## 6. Implementation Readiness
+## 6. Implementation Checklist (Ready for User Go-Ahead)
 
-Everything is documented in this spec. When user issues the signal **"implement"**:
-- Code changes will be executed cleanly across frontend and `code.gs`.
-- All updates will be committed to Git.
+When user issues the signal **"implement"**:
+1. Update `code.gs` with the `batchSync` endpoint.
+2. Create `sw.js` (Service Worker) and `manifest.json` for PWA offline caching.
+3. Create `js/sync.js` (or integrate outbox sync engine into `js/db.js`).
+4. Update `js/db.js` to automatically push to `sync_queue` and trigger batch syncs.
+5. Update `index.html` to register Service Worker and add the Header Sync Status Pill.
+6. Add CSS for `.sync-status-pill` in `css/layout.css` or `css/components.css`.
+7. Verify offline mode in browser (Network throttle: Offline, test creating orders, re-enable Network, verify auto-sync).
+8. Commit all updates to Git.
