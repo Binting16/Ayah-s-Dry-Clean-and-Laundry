@@ -11,6 +11,16 @@ import { exportCashflowToCSV } from '../utils/export.js';
 let appState = null;
 let appDb = null;
 let saveDebounceTimer = null;
+const openAccordions = new Set();
+let cachedCodeGs = '';
+
+async function loadCodeGsText() {
+  if (cachedCodeGs) return cachedCodeGs;
+  const res = await fetch('./code.gs');
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  cachedCodeGs = await res.text();
+  return cachedCodeGs;
+}
 
 export function initSettings(state, db) {
   appState = state;
@@ -129,110 +139,169 @@ export async function openSettings(state) {
       <span class="help-text">Access annual business reports, master ledgers, and official CSV exports away from customer view.</span>
     </div>
 
-    <!-- GCash / Maya Settings for Receipts -->
-    <div class="settings-group">
-      <h3>Digital Payments on Receipts (GCash / Maya)</h3>
-      <div class="settings-field">
-        <label for="setGcashNum">GCash Mobile Number</label>
-        <input type="text" id="setGcashNum" placeholder="e.g. 0917 123 4567" value="${escapeHtml(s.gcashNumber || '')}">
-      </div>
-      <div class="settings-field">
-        <label for="setGcashName">GCash Account Name</label>
-        <input type="text" id="setGcashName" placeholder="e.g. Ayah L." value="${escapeHtml(s.gcashName || '')}">
-      </div>
-      <div class="settings-field">
-        <label for="setMayaNum">Maya Mobile Number (Optional)</label>
-        <input type="text" id="setMayaNum" placeholder="e.g. 0918 765 4321" value="${escapeHtml(s.mayaNumber || '')}">
-      </div>
-    </div>
-
-    <!-- Pricing & Operational Defaults -->
-    <div class="settings-group">
-      <h3>Pricing & Minimums</h3>
-      <div class="settings-field">
-        <label for="setRateReg">Regular Rate (₱/kg)</label>
-        <input type="number" id="setRateReg" min="0" step="1" value="${s.rateRegular || 20}">
-      </div>
-
-      <div class="settings-field">
-        <label for="setRateExp">Express Rate (₱/kg)</label>
-        <input type="number" id="setRateExp" min="0" step="1" value="${s.rateExpress || 35}">
-      </div>
-
-      <div class="settings-field">
-        <label for="setMinWeight">Minimum Weight (kg)</label>
-        <input type="number" id="setMinWeight" min="0.5" step="0.5" value="${s.minWeight || 5}">
-      </div>
-    </div>
-
-    <!-- Business Details -->
-    <div class="settings-group">
-      <h3>Business Details (Printed on Receipts)</h3>
-      <div class="settings-field">
-        <label for="setBizName">Business Name</label>
-        <input type="text" id="setBizName" value="${escapeHtml(s.businessName || "Ayah's Dry Clean and Laundry")}">
-      </div>
-      <div class="settings-field">
-        <label for="setBizAddress">Business Address</label>
-        <input type="text" id="setBizAddress" value="${escapeHtml(s.businessAddress || 'Your Address Here')}">
-      </div>
-      <div class="settings-field">
-        <label for="setBizTIN">TIN Number</label>
-        <input type="text" id="setBizTIN" value="${escapeHtml(s.businessTIN || '000-000-000-000')}">
-      </div>
-      <div class="settings-field">
-        <label for="setBizPhone">Contact Phone</label>
-        <input type="text" id="setBizPhone" value="${escapeHtml(s.businessPhone || '0900 000 0000')}">
-      </div>
-      <div class="settings-field">
-        <label for="setPrintMode">Printer Format</label>
-        <select id="setPrintMode">
-          <option value="a4" ${s.printMode === 'a4' ? 'selected' : ''}>Standard A4 / Letter Paper</option>
-          <option value="thermal-80" ${s.printMode === 'thermal-80' ? 'selected' : ''}>Thermal POS (80mm width)</option>
-          <option value="thermal-58" ${s.printMode === 'thermal-58' ? 'selected' : ''}>Thermal POS (58mm width)</option>
-        </select>
-      </div>
-    </div>
-
-    <!-- Google Sheets Database & Offline Sync -->
-    <div class="settings-group">
-      <h3>☁️ Google Sheets Cloud Sync</h3>
-      <div class="settings-field">
-        <label for="setSheetsUrl">Apps Script Web App URL</label>
-        <input type="url" id="setSheetsUrl" placeholder="https://script.google.com/macros/s/.../exec" value="${escapeHtml(s.googleSheetsUrl || '')}">
-      </div>
-      <div style="display:flex; justify-content:space-between; align-items:center; margin:8px 0; font-size:0.85rem;">
-        <span>Offline Outbox Queue:</span>
-        <strong id="settingsPendingCount">${syncManager.getPendingCount()} pending changes</strong>
-      </div>
-      <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-top:8px;">
-        <button type="button" class="btn-primary" id="btnSettingsSyncNow" style="min-height:38px; font-size:0.85rem;">
-          🔄 Sync Now
-        </button>
-        <button type="button" class="btn-secondary" id="btnTestSheetsConn" style="min-height:38px; font-size:0.85rem;">
-          ⚡ Test Connection
-        </button>
-      </div>
-      <span class="help-text">Drop-offs work 100% offline. Records are queued locally and automatically sync to Google Sheets whenever internet is connected.</span>
-    </div>
-
-    <!-- Testing & Maintenance -->
-    <div class="settings-group" style="border-top:1px dashed var(--border); padding-top:14px;">
-      <h3>System Maintenance & Testing Tools</h3>
-      <div class="settings-field">
-        <label for="setCounterVal">Current Code Counter</label>
-        <div style="display:flex; gap:8px;">
-          <input type="number" id="setCounterVal" min="0" value="${s.counter || 0}" style="flex:1;">
-          <button class="btn-secondary" id="btnResetCounter" style="min-height:40px; padding:4px 12px; font-size:0.85rem;">Reset to 0</button>
+    <!-- Digital Payments (Collapsible) -->
+    <details class="settings-accordion" data-accordion-id="payments" ${openAccordions.has('payments') ? 'open' : ''}>
+      <summary class="settings-accordion-summary">
+        <span class="settings-accordion-title">Digital Payments on Receipts (GCash / Maya)</span>
+        <span class="settings-accordion-meta">
+          <span class="settings-accordion-hint">${s.gcashNumber || s.mayaNumber ? 'Configured' : 'Not set'}</span>
+          <span class="settings-accordion-chevron">▾</span>
+        </span>
+      </summary>
+      <div class="settings-accordion-body">
+        <div class="settings-field">
+          <label for="setGcashNum">GCash Mobile Number</label>
+          <input type="text" id="setGcashNum" placeholder="e.g. 0917 123 4567" value="${escapeHtml(s.gcashNumber || '')}">
         </div>
-        <span class="help-text">Next order code will use this number + 1.</span>
+        <div class="settings-field">
+          <label for="setGcashName">GCash Account Name</label>
+          <input type="text" id="setGcashName" placeholder="e.g. Ayah L." value="${escapeHtml(s.gcashName || '')}">
+        </div>
+        <div class="settings-field">
+          <label for="setMayaNum">Maya Mobile Number (Optional)</label>
+          <input type="text" id="setMayaNum" placeholder="e.g. 0918 765 4321" value="${escapeHtml(s.mayaNumber || '')}">
+        </div>
       </div>
+    </details>
 
-      <button class="btn-danger" id="btnClearTestData" style="width:100%; margin-top:10px;">
-        ⚠️ Clear All Test Records
-      </button>
-      <span class="help-text">Erases all test transactions for ${s.counterYear || new Date().getFullYear()} and resets code counter.</span>
-    </div>
+    <!-- Pricing & Minimums (Collapsible) -->
+    <details class="settings-accordion" data-accordion-id="pricing" ${openAccordions.has('pricing') ? 'open' : ''}>
+      <summary class="settings-accordion-summary">
+        <span class="settings-accordion-title">Pricing & Minimums</span>
+        <span class="settings-accordion-meta">
+          <span class="settings-accordion-hint">₱${s.rateRegular || 20} / ₱${s.rateExpress || 35}</span>
+          <span class="settings-accordion-chevron">▾</span>
+        </span>
+      </summary>
+      <div class="settings-accordion-body">
+        <div class="settings-field">
+          <label for="setRateReg">Regular Rate (₱/kg)</label>
+          <input type="number" id="setRateReg" min="0" step="1" value="${s.rateRegular || 20}">
+        </div>
+
+        <div class="settings-field">
+          <label for="setRateExp">Express Rate (₱/kg)</label>
+          <input type="number" id="setRateExp" min="0" step="1" value="${s.rateExpress || 35}">
+        </div>
+
+        <div class="settings-field">
+          <label for="setMinWeight">Minimum Weight (kg)</label>
+          <input type="number" id="setMinWeight" min="0.5" step="0.5" value="${s.minWeight || 5}">
+        </div>
+      </div>
+    </details>
+
+    <!-- Business Details (Collapsible) -->
+    <details class="settings-accordion" data-accordion-id="business" ${openAccordions.has('business') ? 'open' : ''}>
+      <summary class="settings-accordion-summary">
+        <span class="settings-accordion-title">Business Details (Printed on Receipts)</span>
+        <span class="settings-accordion-meta">
+          <span class="settings-accordion-hint">${escapeHtml((s.printMode || 'a4').toUpperCase())}</span>
+          <span class="settings-accordion-chevron">▾</span>
+        </span>
+      </summary>
+      <div class="settings-accordion-body">
+        <div class="settings-field">
+          <label for="setBizName">Business Name</label>
+          <input type="text" id="setBizName" value="${escapeHtml(s.businessName || "Ayah's Dry Clean and Laundry")}">
+        </div>
+        <div class="settings-field">
+          <label for="setBizAddress">Business Address</label>
+          <input type="text" id="setBizAddress" value="${escapeHtml(s.businessAddress || 'Your Address Here')}">
+        </div>
+        <div class="settings-field">
+          <label for="setBizTIN">TIN Number</label>
+          <input type="text" id="setBizTIN" value="${escapeHtml(s.businessTIN || '000-000-000-000')}">
+        </div>
+        <div class="settings-field">
+          <label for="setBizPhone">Contact Phone</label>
+          <input type="text" id="setBizPhone" value="${escapeHtml(s.businessPhone || '0900 000 0000')}">
+        </div>
+        <div class="settings-field">
+          <label for="setPrintMode">Printer Format</label>
+          <select id="setPrintMode">
+            <option value="a4" ${s.printMode === 'a4' ? 'selected' : ''}>Standard A4 / Letter Paper</option>
+            <option value="thermal-80" ${s.printMode === 'thermal-80' ? 'selected' : ''}>Thermal POS (80mm width)</option>
+            <option value="thermal-58" ${s.printMode === 'thermal-58' ? 'selected' : ''}>Thermal POS (58mm width)</option>
+          </select>
+        </div>
+      </div>
+    </details>
+
+    <!-- Google Sheets Cloud Sync & code.gs (Collapsible) -->
+    <details class="settings-accordion" data-accordion-id="sync" ${openAccordions.has('sync') ? 'open' : ''}>
+      <summary class="settings-accordion-summary">
+        <span class="settings-accordion-title">☁️ Google Sheets Cloud Sync</span>
+        <span class="settings-accordion-meta">
+          <span class="settings-accordion-hint">${syncManager.getPendingCount()} pending</span>
+          <span class="settings-accordion-chevron">▾</span>
+        </span>
+      </summary>
+      <div class="settings-accordion-body">
+        <div class="settings-field">
+          <label for="setSheetsUrl">Apps Script Web App URL</label>
+          <input type="url" id="setSheetsUrl" placeholder="https://script.google.com/macros/s/.../exec" value="${escapeHtml(s.googleSheetsUrl || '')}">
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.85rem;">
+          <span>Offline Outbox Queue:</span>
+          <strong id="settingsPendingCount">${syncManager.getPendingCount()} pending changes</strong>
+        </div>
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
+          <button type="button" class="btn-primary" id="btnSettingsSyncNow" style="min-height:38px; font-size:0.85rem;">
+            🔄 Sync Now
+          </button>
+          <button type="button" class="btn-secondary" id="btnTestSheetsConn" style="min-height:38px; font-size:0.85rem;">
+            ⚡ Test Connection
+          </button>
+        </div>
+        <span class="help-text">Drop-offs work 100% offline. Records are queued locally and automatically sync to Google Sheets whenever internet is connected.</span>
+
+        <!-- In-App code.gs Copy & Viewer -->
+        <div class="code-gs-box">
+          <div class="code-gs-header">
+            <span>📜 Apps Script Backend (code.gs)</span>
+          </div>
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
+            <button type="button" class="btn-secondary" id="btnCopyCodeGs" style="min-height:36px; font-size:0.82rem;">
+              📋 Copy code.gs
+            </button>
+            <button type="button" class="btn-secondary" id="btnToggleCodeGs" style="min-height:36px; font-size:0.82rem;">
+              👁️ View Code
+            </button>
+          </div>
+          <div id="codeGsViewer" style="display:none; margin-top:4px;">
+            <textarea id="codeGsPreview" class="code-gs-preview" readonly spellcheck="false" placeholder="Loading code.gs..."></textarea>
+          </div>
+          <span class="help-text">In Google Sheets: <strong>Extensions → Apps Script</strong> → paste → <strong>Deploy → Manage deployments → Edit → New version</strong> (keeps your same URL).</span>
+        </div>
+      </div>
+    </details>
+
+    <!-- System Maintenance & Testing Tools (Collapsible) -->
+    <details class="settings-accordion" data-accordion-id="maintenance" ${openAccordions.has('maintenance') ? 'open' : ''}>
+      <summary class="settings-accordion-summary">
+        <span class="settings-accordion-title">System Maintenance & Testing Tools</span>
+        <span class="settings-accordion-meta">
+          <span class="settings-accordion-hint">#${s.counter || 0}</span>
+          <span class="settings-accordion-chevron">▾</span>
+        </span>
+      </summary>
+      <div class="settings-accordion-body">
+        <div class="settings-field">
+          <label for="setCounterVal">Current Code Counter</label>
+          <div style="display:flex; gap:8px;">
+            <input type="number" id="setCounterVal" min="0" value="${s.counter || 0}" style="flex:1;">
+            <button class="btn-secondary" id="btnResetCounter" style="min-height:40px; padding:4px 12px; font-size:0.85rem;">Reset to 0</button>
+          </div>
+          <span class="help-text">Next order code will use this number + 1.</span>
+        </div>
+
+        <button class="btn-danger" id="btnClearTestData" style="width:100%;">
+          ⚠️ Clear All Test Records
+        </button>
+        <span class="help-text">Erases all test transactions for ${s.counterYear || new Date().getFullYear()} and resets code counter.</span>
+      </div>
+    </details>
   `;
 
   sidebar.style.display = 'flex';
@@ -320,6 +389,69 @@ export async function openSettings(state) {
       showToast('Google Sheets connection verified!', 'success');
     } else {
       showToast(`Connection failed: ${result.message}`, 'error', 5000);
+    }
+  });
+
+  // Preserve multi-open accordion state across drawer refreshes
+  sidebar.querySelectorAll('.settings-accordion').forEach(acc => {
+    acc.addEventListener('toggle', () => {
+      const id = acc.dataset.accordionId;
+      if (!id) return;
+      if (acc.open) openAccordions.add(id);
+      else openAccordions.delete(id);
+    });
+  });
+
+  // Wire Copy code.gs Button
+  sidebar.querySelector('#btnCopyCodeGs')?.addEventListener('click', async () => {
+    try {
+      const codeText = await loadCodeGsText();
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(codeText);
+        showToast('Copied latest code.gs! In Apps Script: Deploy → Manage deployments → Edit → New version.', 'success', 5000);
+      } else {
+        throw new Error('Clipboard API unavailable');
+      }
+    } catch (err) {
+      // Fallback: open viewer and select text for manual copy
+      const viewer = document.getElementById('codeGsViewer');
+      const preview = document.getElementById('codeGsPreview');
+      if (viewer && preview) {
+        try {
+          preview.value = await loadCodeGsText();
+          viewer.style.display = 'block';
+          preview.focus();
+          preview.select();
+          showToast('Opened code.gs below — press Ctrl+C / Copy to copy.', 'info', 4000);
+        } catch (fetchErr) {
+          showToast('Could not load code.gs file.', 'error');
+        }
+      }
+    }
+  });
+
+  // Wire View / Hide code.gs Toggle
+  sidebar.querySelector('#btnToggleCodeGs')?.addEventListener('click', async () => {
+    const viewer = document.getElementById('codeGsViewer');
+    const preview = document.getElementById('codeGsPreview');
+    const btn = document.getElementById('btnToggleCodeGs');
+    if (!viewer || !preview) return;
+
+    const isHidden = viewer.style.display === 'none';
+    if (isHidden) {
+      viewer.style.display = 'block';
+      if (btn) btn.textContent = '🙈 Hide Code';
+      if (!preview.value) {
+        preview.value = 'Loading code.gs...';
+        try {
+          preview.value = await loadCodeGsText();
+        } catch (err) {
+          preview.value = 'Error loading code.gs. Please check your connection.';
+        }
+      }
+    } else {
+      viewer.style.display = 'none';
+      if (btn) btn.textContent = '👁️ View Code';
     }
   });
 
