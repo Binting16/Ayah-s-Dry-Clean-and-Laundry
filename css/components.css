@@ -395,6 +395,7 @@
   align-items: center;
   border-bottom: 1px solid var(--border);
   padding-bottom: 14px;
+  flex-shrink: 0;
 }
 
 .settings-header h2 {
@@ -402,10 +403,18 @@
   font-size: 1.25rem;
 }
 
+.settings-sidebar input,
+.settings-sidebar select {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
 .settings-group {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  flex-shrink: 0;
 }
 
 .settings-group h3 {
@@ -448,6 +457,7 @@
   border-radius: var(--radius-md);
   background: var(--surface);
   overflow: hidden;
+  flex-shrink: 0;
 }
 
 .settings-accordion[open] {
