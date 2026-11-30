@@ -1,10 +1,32 @@
-# Ayah's Dry Clean & Laundry — Full Architecture & Implementation Spec (v2.4)
+# Ayah's Dry Clean & Laundry — Full Architecture & Implementation Spec (v2.5)
 
 > **Purpose**: This document is a self-contained, complete blueprint for an AI model or software engineer to implement. It covers every file, schema, Google Apps Script backend (`code.gs`), frontend UI component, and state transition. No external context is required.
 
 ---
 
-## 1. Executive Summary & Key Architectural Updates (v2.4)
+## 1. Executive Summary & Key Architectural Updates (v2.5)
+
+### What Changed in v2.5:
+
+1. **Collapsible Settings Groups (Decluttered Manager Drawer)**:
+   - Daily operational sections remain open by default at the top of the **Manager & Settings** drawer (`Daily Shift & Cash Drawer`, `Petty Cash, Parcels & Expenses`, and `Tax & Accounting Records`).
+   - The 5 configuration and maintenance sections are wrapped in toggleable `<details class="settings-accordion">` dropdowns (collapsed by default) to minimize scrolling and clutter:
+     - `Digital Payments on Receipts (GCash / Maya)`
+     - `Pricing & Minimums`
+     - `Business Details (Printed on Receipts)`
+     - `☁️ Google Sheets Cloud Sync`
+     - `System Maintenance & Testing Tools`
+   - Open/closed state is preserved in-memory during the active session when the drawer refreshes.
+
+2. **In-App `code.gs` Access for Easy Backend Updates**:
+   - Inside the `☁️ Google Sheets Cloud Sync` dropdown, managers have direct access to the latest `code.gs` script:
+     - **`📋 Copy code.gs` Button**: Fetches `./code.gs` and copies the entire Apps Script source to the clipboard in 1 click.
+     - **`👁️ View Code` Toggle**: Expands a read-only monospace preview (`<textarea readonly>`) for manual inspection or copy fallback.
+     - **`sw.js` Offline Cache**: Includes `./code.gs` in `PRECACHE_ASSETS` so the script remains accessible even offline.
+
+---
+
+### Previous Updates (v2.4):
 
 ### What Changed in v2.4:
 
@@ -751,13 +773,12 @@ Positioned in the header next to the Settings (⚙️) button:
 
 ---
 
-## 6. Implementation Checklist for v2.4 (Awaiting User "Implement" Signal)
+## 6. Implementation Checklist for v2.5 (Awaiting User "Implement" Signal)
 
 When user issues the signal **"implement"**:
-1. Update `code.gs` with the dedicated `"Money In-Out"` sheet tab provisioning (with backwards compatibility for `"Cashflow"`).
-2. Add top summary calculation rows in `"Money In-Out"` sheet (`Total IN`, `Total OUT`, `Net Balance`).
-3. Refine `exportToCSV()` in `js/utils/export.js` to strictly format BIR sales reports as `ayah-laundry-BIR-sales-[YEAR].csv`.
-4. Implement `exportCashflowToCSV()` in `js/utils/export.js` to enable separate expense CSV downloads.
-5. Add the **"📥 Download Cashflow CSV"** button to the Settings drawer in `js/ui/settings.js`.
-6. Run `node --check` across all JavaScript files.
-7. Commit all implementation changes to Git.
+1. Add `.settings-accordion` and `.code-gs-preview` styles in `css/components.css`.
+2. Update `js/ui/settings.js` to wrap the 5 configuration/admin groups in toggleable `<details class="settings-accordion">` dropdowns (collapsed by default, with session-preserved open state).
+3. Add the in-app `code.gs` utility (`📋 Copy code.gs` button, `👁️ View Code` toggle, and read-only code box) inside the `☁️ Google Sheets Cloud Sync` dropdown in `js/ui/settings.js`.
+4. Add `./code.gs` to `PRECACHE_ASSETS` in `sw.js` for offline access.
+5. Run `node --check` across all JavaScript files.
+6. Commit all implementation changes to Git.
