@@ -457,10 +457,11 @@
   border-radius: var(--radius-md);
   background: var(--surface);
   overflow: hidden;
-  flex-shrink: 0;
+  flex: 0 0 auto;
+  width: 100%;
 }
 
-.settings-accordion[open] {
+.settings-accordion.is-open {
   border-color: #CBD5E1;
   box-shadow: var(--shadow-sm);
 }
@@ -470,16 +471,14 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  width: 100%;
   padding: 12px 14px;
   background: var(--surface-subtle);
+  border: none;
+  text-align: left;
   cursor: pointer;
-  list-style: none;
   user-select: none;
   transition: background-color 0.15s ease;
-}
-
-.settings-accordion-summary::-webkit-details-marker {
-  display: none;
 }
 
 .settings-accordion-summary:hover {
@@ -513,16 +512,20 @@
   transition: transform 0.2s ease;
 }
 
-.settings-accordion[open] .settings-accordion-chevron {
+.settings-accordion.is-open .settings-accordion-chevron {
   transform: rotate(180deg);
 }
 
 .settings-accordion-body {
-  display: flex;
+  display: none;
   flex-direction: column;
   gap: 14px;
   padding: 14px;
   border-top: 1px solid var(--border);
+}
+
+.settings-accordion.is-open .settings-accordion-body {
+  display: flex;
 }
 
 /* In-App code.gs Viewer */

@@ -3,7 +3,7 @@
  * Enables complete offline capability, asset caching, and PWA installation.
  */
 
-const CACHE_NAME = 'ayah-laundry-v2.5.1';
+const CACHE_NAME = 'ayah-laundry-v2.5.2';
 
 const PRECACHE_ASSETS = [
   './',
@@ -88,21 +88,19 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 3. Stale-While-Revalidate for local assets and external fonts
+  // 3. Network-First with Cache Fallback for local assets and fonts
   event.respondWith(
     caches.open(CACHE_NAME).then(async (cache) => {
-      const cachedResponse = await cache.match(req);
-
-      const fetchPromise = fetch(req)
-        .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
-            cache.put(req, networkResponse.clone());
-          }
-          return networkResponse;
-        })
-        .catch(() => cachedResponse);
-
-      return cachedResponse || fetchPromise;
+      try {
+        const networkResponse = await fetch(req);
+        if (networkResponse && networkResponse.status === 200) {
+          cache.put(req, networkResponse.clone());
+        }
+        return networkResponse;
+      } catch (err) {
+        const cachedResponse = await cache.match(req);
+        return cachedResponse || new Response('Offline', { status: 503, statusText: 'Service Unavailable' });
+      }
     })
   );
 });

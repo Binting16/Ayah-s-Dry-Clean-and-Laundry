@@ -140,14 +140,14 @@ export async function openSettings(state) {
     </div>
 
     <!-- Digital Payments (Collapsible) -->
-    <details class="settings-accordion" data-accordion-id="payments" ${openAccordions.has('payments') ? 'open' : ''}>
-      <summary class="settings-accordion-summary">
+    <div class="settings-accordion ${openAccordions.has('payments') ? 'is-open' : ''}" data-accordion-id="payments">
+      <button type="button" class="settings-accordion-summary" aria-expanded="${openAccordions.has('payments') ? 'true' : 'false'}">
         <span class="settings-accordion-title">Digital Payments on Receipts (GCash / Maya)</span>
         <span class="settings-accordion-meta">
           <span class="settings-accordion-hint">${s.gcashNumber || s.mayaNumber ? 'Configured' : 'Not set'}</span>
           <span class="settings-accordion-chevron">▾</span>
         </span>
-      </summary>
+      </button>
       <div class="settings-accordion-body">
         <div class="settings-field">
           <label for="setGcashNum">GCash Mobile Number</label>
@@ -162,17 +162,17 @@ export async function openSettings(state) {
           <input type="text" id="setMayaNum" placeholder="e.g. 0918 765 4321" value="${escapeHtml(s.mayaNumber || '')}">
         </div>
       </div>
-    </details>
+    </div>
 
     <!-- Pricing & Minimums (Collapsible) -->
-    <details class="settings-accordion" data-accordion-id="pricing" ${openAccordions.has('pricing') ? 'open' : ''}>
-      <summary class="settings-accordion-summary">
+    <div class="settings-accordion ${openAccordions.has('pricing') ? 'is-open' : ''}" data-accordion-id="pricing">
+      <button type="button" class="settings-accordion-summary" aria-expanded="${openAccordions.has('pricing') ? 'true' : 'false'}">
         <span class="settings-accordion-title">Pricing & Minimums</span>
         <span class="settings-accordion-meta">
           <span class="settings-accordion-hint">₱${s.rateRegular || 20} / ₱${s.rateExpress || 35}</span>
           <span class="settings-accordion-chevron">▾</span>
         </span>
-      </summary>
+      </button>
       <div class="settings-accordion-body">
         <div class="settings-field">
           <label for="setRateReg">Regular Rate (₱/kg)</label>
@@ -189,17 +189,17 @@ export async function openSettings(state) {
           <input type="number" id="setMinWeight" min="0.5" step="0.5" value="${s.minWeight || 5}">
         </div>
       </div>
-    </details>
+    </div>
 
     <!-- Business Details (Collapsible) -->
-    <details class="settings-accordion" data-accordion-id="business" ${openAccordions.has('business') ? 'open' : ''}>
-      <summary class="settings-accordion-summary">
+    <div class="settings-accordion ${openAccordions.has('business') ? 'is-open' : ''}" data-accordion-id="business">
+      <button type="button" class="settings-accordion-summary" aria-expanded="${openAccordions.has('business') ? 'true' : 'false'}">
         <span class="settings-accordion-title">Business Details (Printed on Receipts)</span>
         <span class="settings-accordion-meta">
           <span class="settings-accordion-hint">${escapeHtml((s.printMode || 'a4').toUpperCase())}</span>
           <span class="settings-accordion-chevron">▾</span>
         </span>
-      </summary>
+      </button>
       <div class="settings-accordion-body">
         <div class="settings-field">
           <label for="setBizName">Business Name</label>
@@ -226,17 +226,17 @@ export async function openSettings(state) {
           </select>
         </div>
       </div>
-    </details>
+    </div>
 
     <!-- Google Sheets Cloud Sync & code.gs (Collapsible) -->
-    <details class="settings-accordion" data-accordion-id="sync" ${openAccordions.has('sync') ? 'open' : ''}>
-      <summary class="settings-accordion-summary">
+    <div class="settings-accordion ${openAccordions.has('sync') ? 'is-open' : ''}" data-accordion-id="sync">
+      <button type="button" class="settings-accordion-summary" aria-expanded="${openAccordions.has('sync') ? 'true' : 'false'}">
         <span class="settings-accordion-title">☁️ Google Sheets Cloud Sync</span>
         <span class="settings-accordion-meta">
           <span class="settings-accordion-hint">${syncManager.getPendingCount()} pending</span>
           <span class="settings-accordion-chevron">▾</span>
         </span>
-      </summary>
+      </button>
       <div class="settings-accordion-body">
         <div class="settings-field">
           <label for="setSheetsUrl">Apps Script Web App URL</label>
@@ -275,17 +275,17 @@ export async function openSettings(state) {
           <span class="help-text">In Google Sheets: <strong>Extensions → Apps Script</strong> → paste → <strong>Deploy → Manage deployments → Edit → New version</strong> (keeps your same URL).</span>
         </div>
       </div>
-    </details>
+    </div>
 
     <!-- System Maintenance & Testing Tools (Collapsible) -->
-    <details class="settings-accordion" data-accordion-id="maintenance" ${openAccordions.has('maintenance') ? 'open' : ''}>
-      <summary class="settings-accordion-summary">
+    <div class="settings-accordion ${openAccordions.has('maintenance') ? 'is-open' : ''}" data-accordion-id="maintenance">
+      <button type="button" class="settings-accordion-summary" aria-expanded="${openAccordions.has('maintenance') ? 'true' : 'false'}">
         <span class="settings-accordion-title">System Maintenance & Testing Tools</span>
         <span class="settings-accordion-meta">
           <span class="settings-accordion-hint">#${s.counter || 0}</span>
           <span class="settings-accordion-chevron">▾</span>
         </span>
-      </summary>
+      </button>
       <div class="settings-accordion-body">
         <div class="settings-field">
           <label for="setCounterVal">Current Code Counter</label>
@@ -301,7 +301,7 @@ export async function openSettings(state) {
         </button>
         <span class="help-text">Erases all test transactions for ${s.counterYear || new Date().getFullYear()} and resets code counter.</span>
       </div>
-    </details>
+    </div>
   `;
 
   sidebar.style.display = 'flex';
@@ -394,11 +394,15 @@ export async function openSettings(state) {
 
   // Preserve multi-open accordion state across drawer refreshes
   sidebar.querySelectorAll('.settings-accordion').forEach(acc => {
-    acc.addEventListener('toggle', () => {
-      const id = acc.dataset.accordionId;
-      if (!id) return;
-      if (acc.open) openAccordions.add(id);
-      else openAccordions.delete(id);
+    const btn = acc.querySelector('.settings-accordion-summary');
+    const id = acc.dataset.accordionId;
+    btn?.addEventListener('click', () => {
+      const isOpen = acc.classList.toggle('is-open');
+      btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+      if (id) {
+        if (isOpen) openAccordions.add(id);
+        else openAccordions.delete(id);
+      }
     });
   });
 
