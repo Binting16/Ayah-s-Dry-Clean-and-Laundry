@@ -1,39 +1,51 @@
-# Ayah's Dry Clean & Laundry — Full Architecture & Implementation Spec (v2.3)
+# Ayah's Dry Clean & Laundry — Full Architecture & Implementation Spec (v2.4)
 
 > **Purpose**: This document is a self-contained, complete blueprint for an AI model or software engineer to implement. It covers every file, schema, Google Apps Script backend (`code.gs`), frontend UI component, and state transition. No external context is required.
 
 ---
 
-## 1. Executive Summary & Key Architectural Updates (v2.3)
+## 1. Executive Summary & Key Architectural Updates (v2.4)
 
-### What Changed in v2.3:
+### What Changed in v2.4:
+
+1. **Strict Google Sheets Tab Isolation for Money In & Out**:
+   - Customer orders and sales strictly populate year-based tabs (`2026`, `2027`).
+   - All cash movements (petty cash, expenses, delivery rider fees, detergent/supplies, top-ups) are routed to a completely separate, dedicated sheet tab named `"Money In-Out"` (or `"Cashflow"`).
+   - The `"Money In-Out"` tab features an automatic KPI summary header calculating live totals:
+     - `Total Money IN`: `=SUMIF(E5:E, "IN", F5:F)`
+     - `Total Money OUT`: `=SUMIF(E5:E, "OUT", F5:F)`
+     - `Net Drawer Balance`: `=Total IN - Total OUT`
+   - Customer sales rows are never mixed with store expenses in the cloud database.
+
+2. **Guaranteed BIR CSV Export Purity**:
+   - The official BIR CSV export (`exportToCSV`) strictly extracts customer drop-off transactions only.
+   - Money In/Out records are 100% excluded from BIR records, BIR annual metrics, and BIR CSV exports.
+   - Output filename formatted as `ayah-laundry-BIR-sales-[YEAR].csv`.
+
+3. **Dedicated Cashflow / Expense CSV Exporter**:
+   - Added a separate `"📥 Export Cashflow CSV"` action inside the private Settings drawer under Petty Cash & Deliveries.
+   - Allows shop managers to download expense ledgers (`ayah-laundry-cashflow-[YEAR].csv`) separately for internal bookkeeping without contaminating tax sales records.
+
+---
+
+### Previous Updates (v2.3):
 
 1. **True Offline-First Architecture (Zero-Internet Intakes)**
    - The app can be used 100% offline without an active internet connection.
-   - Staff can continue to:
-     - Create new drop-offs (with auto-generated sequential codes `26-A1`, `26-A2`).
-     - Mark orders as Paid / Unpaid (with automatic timestamps).
-     - Update order status (Received → Ongoing → Finished → Released).
-     - Soft-delete orders or log Petty Cash / Delivery expenses.
+   - Staff can continue to create drop-offs (`26-A1`, `26-A2`), mark paid, release orders, soft-delete, and log cashflow.
    - All mutations are saved immediately to local storage and queued in an **Outbox Sync Queue** (`ayah-laundry:sync_queue`).
 
 2. **Automated & Manual Synchronization**
-   - **Auto-Sync on Reconnect**: Automatically listens to browser network events (`window.addEventListener('online')`) and immediately uploads all pending changes to Google Sheets when connection is restored.
-   - **Background Heartbeat**: If online and there are unsynced items, an automatic background sync checks every 60 seconds.
-   - **Manual "Sync Now" Option**: Staff can click a "Sync Now" button at any time to force an immediate sync.
-   - **Batch Sync in `code.gs`**: A new `batchSync` endpoint in Google Apps Script receives all queued offline actions in a single network request and processes them in bulk, preventing multiple slow individual HTTP calls.
+   - **Auto-Sync on Reconnect**: Automatically listens to browser network events (`window.addEventListener('online')`) and uploads all pending changes to Google Sheets when connection is restored.
+   - **Background Heartbeat**: Background check every 60 seconds if online.
+   - **Manual "Sync Now" Option**: Trigger immediate sync on demand.
+   - **Batch Sync in `code.gs`**: `batchSync` endpoint in Google Apps Script receives all queued offline actions in a single network request.
 
 3. **Subtle Sync Status Pill in Header**
-   - Placed in the top header next to Settings (⚙️):
-     - `☁️ Synced`: Subtle green indicator when all data is synced with Google Sheets.
-     - `🟡 N Unsynced [Sync Now]`: Yellow warning pill when changes are saved locally but waiting for sync. Clicking triggers immediate sync.
-     - `🔴 Offline (N saved)`: Red pill when internet connection is lost.
-     - `🔄 Syncing...`: Animated state while data is being transmitted.
+   - `☁️ Synced` (green), `🟡 N Unsynced [Sync Now]` (yellow), `🔴 Offline (N pending)` (red), `🔄 Syncing...` (blue).
 
 4. **Progressive Web App (PWA) Offline Installation**
-   - Added `manifest.json` and a Service Worker (`sw.js`).
-   - Counter staff can "Install" the app on any tablet, mobile phone, or desktop PC with an icon on their home screen or taskbar.
-   - The Service Worker pre-caches all CSS, JS, SVGs, and HTML shell so the application launches instantly even with zero network connection.
+   - Service Worker (`sw.js`) and Web App Manifest (`manifest.json`) pre-cache assets for zero-internet launching.
 
 5. **Customer Privacy & Shift Management (from v2.2)**
    - Brand Tagline: `Wash, dry, fold, repeat.`
@@ -290,10 +302,11 @@ function getSettingsSheet() {
 
 function getOrCreateCashflowSheet() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sheet = ss.getSheetByName("Cashflow");
+  // Support either 'Money In-Out' or legacy 'Cashflow'
+  let sheet = ss.getSheetByName("Money In-Out") || ss.getSheetByName("Cashflow");
 
   if (!sheet) {
-    sheet = ss.insertSheet("Cashflow");
+    sheet = ss.insertSheet("Money In-Out");
     const headers = ["EntryID", "Timestamp", "Date", "Time", "Type", "Amount (PHP)", "Category", "Notes"];
     sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
     sheet.getRange(1, 1, 1, headers.length).setBackground("#164F56").setFontColor("#FFFFFF").setFontWeight("bold");
@@ -738,14 +751,13 @@ Positioned in the header next to the Settings (⚙️) button:
 
 ---
 
-## 6. Implementation Checklist (Ready for User Go-Ahead)
+## 6. Implementation Checklist for v2.4 (Awaiting User "Implement" Signal)
 
 When user issues the signal **"implement"**:
-1. Update `code.gs` with the `batchSync` endpoint.
-2. Create `sw.js` (Service Worker) and `manifest.json` for PWA offline caching.
-3. Create `js/sync.js` (or integrate outbox sync engine into `js/db.js`).
-4. Update `js/db.js` to automatically push to `sync_queue` and trigger batch syncs.
-5. Update `index.html` to register Service Worker and add the Header Sync Status Pill.
-6. Add CSS for `.sync-status-pill` in `css/layout.css` or `css/components.css`.
-7. Verify offline mode in browser (Network throttle: Offline, test creating orders, re-enable Network, verify auto-sync).
-8. Commit all updates to Git.
+1. Update `code.gs` with the dedicated `"Money In-Out"` sheet tab provisioning (with backwards compatibility for `"Cashflow"`).
+2. Add top summary calculation rows in `"Money In-Out"` sheet (`Total IN`, `Total OUT`, `Net Balance`).
+3. Refine `exportToCSV()` in `js/utils/export.js` to strictly format BIR sales reports as `ayah-laundry-BIR-sales-[YEAR].csv`.
+4. Implement `exportCashflowToCSV()` in `js/utils/export.js` to enable separate expense CSV downloads.
+5. Add the **"📥 Download Cashflow CSV"** button to the Settings drawer in `js/ui/settings.js`.
+6. Run `node --check` across all JavaScript files.
+7. Commit all implementation changes to Git.
