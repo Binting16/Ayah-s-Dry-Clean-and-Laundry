@@ -156,7 +156,7 @@ export async function renderBirView() {
       showToast('No records available to export for this period.', 'info');
       return;
     }
-    const filename = `ayah-laundry-BIR-${appState.selectedYear}-${activePeriod}.csv`;
+    const filename = `ayah-laundry-BIR-sales-${appState.selectedYear}-${activePeriod}.csv`;
     exportToCSV(records, filename);
     showToast(`Exported ${records.length} records to BIR CSV.`, 'success');
   });

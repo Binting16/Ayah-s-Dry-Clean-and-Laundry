@@ -6,6 +6,7 @@ import { formatISO, formatDateTime } from '../utils/dates.js';
 import { openBirView } from './bir.js';
 import { CASHFLOW_CATEGORIES } from '../config.js';
 import { syncManager } from '../sync.js';
+import { exportCashflowToCSV } from '../utils/export.js';
 
 let appState = null;
 let appDb = null;
@@ -113,6 +114,10 @@ export async function openSettings(state) {
           </div>
         `).join('') || '<div style="color:var(--ink-secondary); text-align:center; padding:6px;">No recent cash movements.</div>'}
       </div>
+
+      <button type="button" class="btn-secondary" id="btnExportCashflowCsv" style="width:100%; margin-top:8px; min-height:36px; font-size:0.85rem;">
+        📥 Download Cashflow CSV (Separate from BIR)
+      </button>
     </div>
 
     <!-- Owner / Accounting Records Link -->
@@ -257,6 +262,18 @@ export async function openSettings(state) {
     await appDb.addCashflow({ type, amount, category, notes });
     showToast(`Logged ${type === 'IN' ? 'Cash IN' : 'Expense'}: ${formatPHP(amount)}`, 'success');
     openSettings(appState); // refresh drawer
+  });
+
+  // Wire Export Cashflow CSV Button
+  sidebar.querySelector('#btnExportCashflowCsv')?.addEventListener('click', async () => {
+    const entries = await appDb.getCashflow(1000);
+    if (!entries || entries.length === 0) {
+      showToast('No cashflow entries available to export.', 'info');
+      return;
+    }
+    const yr = new Date().getFullYear();
+    exportCashflowToCSV(entries, `ayah-laundry-cashflow-${yr}.csv`);
+    showToast(`Exported ${entries.length} cashflow entries to CSV.`, 'success');
   });
 
   // Wire Reset Counter Button

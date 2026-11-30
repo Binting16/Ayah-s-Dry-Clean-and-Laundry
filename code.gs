@@ -202,16 +202,30 @@ function getSettingsSheet() {
 
 function getOrCreateCashflowSheet() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sheet = ss.getSheetByName("Cashflow");
+  // Support either 'Money In-Out' or legacy 'Cashflow'
+  let sheet = ss.getSheetByName("Money In-Out") || ss.getSheetByName("Cashflow");
 
   if (!sheet) {
-    sheet = ss.insertSheet("Cashflow");
+    sheet = ss.insertSheet("Money In-Out");
+
+    // Top KPI Summary Block (Rows 1-3)
+    const kpiRows = [
+      ["Total Money IN (PHP)", '=SUMIF(E6:E, "IN", F6:F)'],
+      ["Total Money OUT (PHP)", '=SUMIF(E6:E, "OUT", F6:F)'],
+      ["Net Drawer Balance (PHP)", "=B1-B2"]
+    ];
+    sheet.getRange(1, 1, 3, 2).setValues(kpiRows);
+    sheet.getRange(1, 1, 3, 1).setFontWeight("bold").setBackground("#F1F5F9");
+    sheet.getRange(1, 2, 3, 1).setFontWeight("bold").setNumberFormat("₱#,##0.00");
+    sheet.getRange(3, 1, 1, 2).setBackground("#E6F4F1");
+
+    // Table Headers on Row 5
     const headers = ["EntryID", "Timestamp", "Date", "Time", "Type", "Amount (PHP)", "Category", "Notes"];
-    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
-    sheet.getRange(1, 1, 1, headers.length).setBackground("#164F56").setFontColor("#FFFFFF").setFontWeight("bold");
-    sheet.setFrozenRows(1);
+    sheet.getRange(5, 1, 1, headers.length).setValues([headers]);
+    sheet.getRange(5, 1, 1, headers.length).setBackground("#164F56").setFontColor("#FFFFFF").setFontWeight("bold");
+    sheet.setFrozenRows(5);
     for (let i = 1; i <= headers.length; i++) {
-      sheet.setColumnWidth(i, 140);
+      sheet.setColumnWidth(i, 150);
     }
   }
 
@@ -516,8 +530,11 @@ function getCashflow(limit) {
   const results = [];
   for (let i = 1; i < data.length; i++) {
     const row = data[i];
+    const entryId = String(row[0] || "").trim();
+    if (!entryId || !entryId.startsWith("CF-")) continue;
+
     results.push({
-      entryId: String(row[0]),
+      entryId: entryId,
       createdAt: Number(row[1]),
       date: String(row[2]),
       time: String(row[3]),

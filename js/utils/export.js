@@ -15,7 +15,33 @@ function escapeCSVField(val) {
 }
 
 /**
- * Exports transaction array to a BIR-auditable CSV file and triggers browser download
+ * Triggers a browser CSV file download with UTF-8 BOM for Excel compatibility
+ * @param {Array<string>} headers
+ * @param {Array<Array<*>>} rows
+ * @param {string} filename
+ */
+function downloadCSV(headers, rows, filename) {
+  const csvContent = [
+    headers.map(escapeCSVField).join(','),
+    ...rows.map(row => row.map(escapeCSVField).join(','))
+  ].join('\r\n');
+
+  // Prefix with UTF-8 BOM so Excel opens with proper character encoding
+  const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Exports customer laundry sales transactions to a BIR-auditable CSV file.
+ * Strictly excludes petty cash / money in-out entries.
  * @param {Array<Object>} transactions
  * @param {string} [filename]
  */
@@ -32,50 +58,73 @@ export function exportToCSV(transactions = [], filename) {
     'Payment Status',
     'Date Paid',
     'Order Status',
-    'Voided',
-    'Void Reason',
-    'Void Date',
+    'Record Status',
+    'Delete / Void Reason',
+    'Delete / Void Date',
     'Notes'
   ];
 
-  const rows = transactions.map(t => {
-    const isVoided = Boolean(t.voided);
+  // Strictly include only customer drop-off sales transactions (never cashflow entries)
+  const salesOnly = transactions.filter(t => t && t.code && !t.entryId);
+
+  const rows = salesOnly.map(t => {
+    const isDeleted = String(t.recordStatus).toUpperCase() === 'DELETED' || Boolean(t.voided);
     const isPaid = Boolean(t.paid);
+    const reason = t.deleteReason || t.voidReason || '';
+    const delTimestamp = t.deletedAt || t.voidedAt || null;
 
     return [
       t.code || '',
-      formatISO(t.createdAt),
-      formatTime(t.createdAt),
+      t.date || formatISO(t.createdAt),
+      t.time || formatTime(t.createdAt),
       t.name || '',
       t.phone || '',
       t.type === 'express' ? 'Express' : 'Regular',
       t.weight !== undefined ? t.weight : '',
       t.price !== undefined ? Math.round(Number(t.price)) : 0,
       isPaid ? 'PAID' : 'UNPAID',
-      isPaid ? (formatISO(t.paidAt) + ' ' + formatTime(t.paidAt)).trim() : '',
+      isPaid && t.paidAt ? (formatISO(t.paidAt) + ' ' + formatTime(t.paidAt)).trim() : '',
       t.status || '',
-      isVoided ? 'YES' : 'NO',
-      isVoided ? (t.voidReason || '') : '',
-      isVoided ? (formatISO(t.voidedAt) + ' ' + formatTime(t.voidedAt)).trim() : '',
+      isDeleted ? 'DELETED' : 'ACTIVE',
+      isDeleted ? reason : '',
+      isDeleted && delTimestamp ? (formatISO(delTimestamp) + ' ' + formatTime(delTimestamp)).trim() : '',
       t.notes || ''
     ];
   });
 
-  const csvContent = [
-    headers.map(escapeCSVField).join(','),
-    ...rows.map(row => row.map(escapeCSVField).join(','))
-  ].join('\r\n');
+  const yr = new Date().getFullYear();
+  const defaultFilename = `ayah-laundry-BIR-sales-${yr}.csv`;
+  downloadCSV(headers, rows, filename || defaultFilename);
+}
 
-  // Prefix with UTF-8 BOM so Excel opens with proper character encoding
-  const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
+/**
+ * Exports Money In / Money Out (petty cash, deliveries, expenses) to a separate CSV file.
+ * Completely independent from BIR sales exports.
+ * @param {Array<Object>} cashflows
+ * @param {string} [filename]
+ */
+export function exportCashflowToCSV(cashflows = [], filename) {
+  const headers = [
+    'Entry ID',
+    'Date',
+    'Time',
+    'Type',
+    'Amount (PHP)',
+    'Category',
+    'Notes'
+  ];
 
-  const defaultFilename = `ayah-laundry-records-${formatISO(new Date())}.csv`;
-  a.href = url;
-  a.download = filename || defaultFilename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  const rows = cashflows.map(c => [
+    c.entryId || '',
+    c.date || formatISO(c.createdAt),
+    c.time || formatTime(c.createdAt),
+    (c.type || 'OUT').toUpperCase(),
+    Number(c.amount) || 0,
+    c.category || 'General',
+    c.notes || ''
+  ]);
+
+  const yr = new Date().getFullYear();
+  const defaultFilename = `ayah-laundry-cashflow-${yr}.csv`;
+  downloadCSV(headers, rows, filename || defaultFilename);
 }
