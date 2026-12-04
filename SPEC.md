@@ -15,19 +15,28 @@
      - Completely hides the Active/Released orders table, Petty Cash logger, Daily Shift totals, BIR records, and Settings.
    - **👷 Worker / Employee Mode (`worker` — Employee Password)**:
      - Unlocks the **Counter Orders Table** (mark Paid/Unpaid, advance status Received → Ongoing → Finished → Released, Print Receipt, Delete/Void with reason).
-     - Unlocks the **Worker Cashflow Drawer** for logging **Money In / Money Out** (petty cash, rider deliveries, supplies).
-     - Keeps **BIR & Financial Records**, **Pricing & Minimums**, **Google Sheets Cloud Sync**, **Maintenance Tools**, and **Password Settings** hidden from employees.
+     - Unlocks the **Worker Cashflow Drawer** for logging **Money In / Money Out** (petty cash, rider deliveries, supplies) and viewing the **recent 5 cash movements** they logged.
+     - Keeps **Total Collected Today / Net Drawer Cash**, **BIR & Financial Records**, **Pricing & Minimums**, **Google Sheets Cloud Sync**, **Maintenance Tools**, and **Password Settings** hidden from employees.
    - **👑 Manager / Owner Mode (`owner` — Owner Password)**:
      - Full administrative access: **Private Daily Shift & Cash Drawer**, **BIR & Financial Records**, **Pricing & Minimums**, **Business Details**, **Google Sheets Cloud Sync & `code.gs`**, **Password Management**, and **System Maintenance**.
 
 2. **Hidden Password Storage in Google Sheets (`_Auth` Sheet) & Offline Verification**:
    - `code.gs` provisions a hidden sheet tab named `_Auth` using `sheet.hideSheet()`, keeping it out of sight in normal Google Sheets usage.
    - Stores **SHA-256 hashes** (`employeeHash`, `ownerHash`) rather than plaintext passwords.
+   - **Default Passwords on First Setup**: Employee = `1234`, Owner = `admin123` (changeable anytime by Owner in Settings → 🔐 Security & Passwords).
    - Supports **offline authentication** via a local hash cache (`ayah-laundry:auth_cache`) so staff and the owner can unlock modes even without internet.
    - Manager/Owner can update both the **Employee Password** and **Owner Password** directly from the **🔐 Security & Passwords** dropdown in Owner Settings (with offline `batchSync` support).
 
-3. **Header Role Badge & 1-Tap Lock**:
-   - Top header displays the current mode (`👤 Customer`, `👷 Worker`, `👑 Owner`) with a 1-tap **Switch / Unlock** trigger and **🔒 Lock** button to immediately return to Customer Mode.
+3. **Header Role Badge & Manual 1-Tap Lock**:
+   - Top header displays the current mode (`👤 Customer`, `👷 Worker`, `👑 Owner`) with a 1-tap **Switch / Unlock** trigger and a manual **🔒 Lock** button to immediately return to Customer Mode (no automatic inactivity lock).
+
+4. **Yearly Column-Per-Day Cashflow Sheet (`Money In-Out YYYY`)**:
+   - Provisions one cashflow tab per calendar year (`"Money In-Out 2026"`, `"Money In-Out 2027"`, etc.).
+   - Uses **one column per day**:
+     - Row 1 (`A1`, `B1`, ...): Date (`YYYY-MM-DD`).
+     - Rows `2..N`: Signed entries with note, e.g., `+100 (Delivery / Parcel - Top-up)` or `-200 (Gas & Electricity - LPG refill)`.
+     - Bottom Cell (`Ax`): Bold daily net total, e.g., `Total: -100` (automatically pushed down and recalculated whenever a new entry is added to that day's column).
+   - Completely excluded from BIR sales sheets and BIR CSV exports.
 
 ---
 
