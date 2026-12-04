@@ -1,10 +1,37 @@
-# Ayah's Dry Clean & Laundry — Full Architecture & Implementation Spec (v2.5)
+# Ayah's Dry Clean & Laundry — Full Architecture & Implementation Spec (v3.0)
 
 > **Purpose**: This document is a self-contained, complete blueprint for an AI model or software engineer to implement. It covers every file, schema, Google Apps Script backend (`code.gs`), frontend UI component, and state transition. No external context is required.
 
 ---
 
-## 1. Executive Summary & Key Architectural Updates (v2.5)
+## 1. Executive Summary & Key Architectural Updates (v3.0)
+
+### What Changed in v3.0:
+
+1. **Three-Tier Role-Based Interface Separation (`customer` | `worker` | `owner`)**:
+   - **👤 Customer Mode (`customer` — Default Kiosk View)**:
+     - Displays **only** the New Drop-off intake form (Customer Name, Phone, Weight, Service Type, Live Price Banner `TOTAL TO PAY: ₱XXX`).
+     - Submitting an order in Customer Mode displays a clean **Order Confirmation Modal** (Receipt Code, Total to Pay, GCash/Maya payment details) and resets the form for the next customer.
+     - Completely hides the Active/Released orders table, Petty Cash logger, Daily Shift totals, BIR records, and Settings.
+   - **👷 Worker / Employee Mode (`worker` — Employee Password)**:
+     - Unlocks the **Counter Orders Table** (mark Paid/Unpaid, advance status Received → Ongoing → Finished → Released, Print Receipt, Delete/Void with reason).
+     - Unlocks the **Worker Cashflow Drawer** for logging **Money In / Money Out** (petty cash, rider deliveries, supplies).
+     - Keeps **BIR & Financial Records**, **Pricing & Minimums**, **Google Sheets Cloud Sync**, **Maintenance Tools**, and **Password Settings** hidden from employees.
+   - **👑 Manager / Owner Mode (`owner` — Owner Password)**:
+     - Full administrative access: **Private Daily Shift & Cash Drawer**, **BIR & Financial Records**, **Pricing & Minimums**, **Business Details**, **Google Sheets Cloud Sync & `code.gs`**, **Password Management**, and **System Maintenance**.
+
+2. **Hidden Password Storage in Google Sheets (`_Auth` Sheet) & Offline Verification**:
+   - `code.gs` provisions a hidden sheet tab named `_Auth` using `sheet.hideSheet()`, keeping it out of sight in normal Google Sheets usage.
+   - Stores **SHA-256 hashes** (`employeeHash`, `ownerHash`) rather than plaintext passwords.
+   - Supports **offline authentication** via a local hash cache (`ayah-laundry:auth_cache`) so staff and the owner can unlock modes even without internet.
+   - Manager/Owner can update both the **Employee Password** and **Owner Password** directly from the **🔐 Security & Passwords** dropdown in Owner Settings (with offline `batchSync` support).
+
+3. **Header Role Badge & 1-Tap Lock**:
+   - Top header displays the current mode (`👤 Customer`, `👷 Worker`, `👑 Owner`) with a 1-tap **Switch / Unlock** trigger and **🔒 Lock** button to immediately return to Customer Mode.
+
+---
+
+### Previous Updates (v2.5):
 
 ### What Changed in v2.5:
 
@@ -773,12 +800,14 @@ Positioned in the header next to the Settings (⚙️) button:
 
 ---
 
-## 6. Implementation Checklist for v2.5 (Awaiting User "Implement" Signal)
+## 6. Implementation Checklist for v3.0 (Awaiting User "Implement" Signal)
 
 When user issues the signal **"implement"**:
-1. Add `.settings-accordion` and `.code-gs-preview` styles in `css/components.css`.
-2. Update `js/ui/settings.js` to wrap the 5 configuration/admin groups in toggleable `<details class="settings-accordion">` dropdowns (collapsed by default, with session-preserved open state).
-3. Add the in-app `code.gs` utility (`📋 Copy code.gs` button, `👁️ View Code` toggle, and read-only code box) inside the `☁️ Google Sheets Cloud Sync` dropdown in `js/ui/settings.js`.
-4. Add `./code.gs` to `PRECACHE_ASSETS` in `sw.js` for offline access.
-5. Run `node --check` across all JavaScript files.
-6. Commit all implementation changes to Git.
+1. Update `code.gs` to provision a hidden `_Auth` sheet (`sheet.hideSheet()`) storing SHA-256 hashes for `employeeHash` and `ownerHash`, plus `verifyPassword`, `updatePasswords`, and `getAuthHashes` endpoints (and `batchSync` support).
+2. Create `js/auth.js` for client-side SHA-256 hashing, offline hash caching (`ayah-laundry:auth_cache`), role login, password updates, and locking back to Customer Mode.
+3. Update `js/state.js` and `js/app.js` to default to `currentRole: 'customer'` and apply role-based UI visibility.
+4. Update `js/ui/header.js` with the Role Badge (`👤 Customer` / `👷 Worker` / `👑 Owner`), Role Switch / Password Modal, and 1-tap Lock button.
+5. Update `js/ui/form.js` to show a friendly Customer Order Confirmation modal (Receipt Code + Total to Pay + GCash/Maya info) when submitting in Customer Mode.
+6. Update `js/ui/settings.js` so **Worker Mode** only shows the Petty Cash / Money In-Out Logger, while **Owner Mode** shows Daily Shift Totals, BIR Records, Pricing, Business Details, Cloud Sync, Maintenance, and **🔐 Security & Passwords** (to change Employee & Owner passwords).
+7. Update `css/layout.css`, `css/components.css`, and `sw.js` (add `./js/auth.js`, bump cache).
+8. Run `node --check` on all `.js` files and `code.gs`, and commit all changes to Git.
