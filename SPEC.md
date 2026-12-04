@@ -106,7 +106,7 @@
    - Service Worker (`sw.js`) and Web App Manifest (`manifest.json`) pre-cache assets for zero-internet launching.
 
 5. **Customer Privacy & Shift Management (from v2.2)**
-   - Brand Tagline: `Wash, dry, fold, repeat.`
+   - Brand Tagline: `Wash, dry, fold.`
    - Watermark at footer: `Made by Jan Vincent "Binting" Aningat`.
    - Daily collection total is kept private inside the Settings drawer (`Daily Shift & Cash Drawer`).
    - Petty cash flow tracker (for Shopee/Lazada parcel fees, rider deliveries, gas, detergent).
@@ -163,7 +163,7 @@ Apps Script processes the array inside a single lock, appends rows or updates ce
 
 ```javascript
 /**
- * Ayah's Dry Clean and Laundry — Google Apps Script Backend (code.gs)
+ * Ayah's Dry Clean and Laundry Shop — Google Apps Script Backend (code.gs)
  * Version: 2.3 (Batch Sync & Offline Resilience)
  */
 
@@ -341,7 +341,7 @@ function getSettingsSheet() {
       ["minWeight", 5],
       ["counter", 0],
       ["counterYear", new Date().getFullYear()],
-      ["businessName", "Ayah's Dry Clean and Laundry"],
+      ["businessName", "Ayah's Dry Clean and Laundry Shop"],
       ["businessAddress", "Your Address Here"],
       ["businessTIN", "000-000-000-000"],
       ["businessPhone", "0900 000 0000"],

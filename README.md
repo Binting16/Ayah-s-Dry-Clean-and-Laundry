@@ -1,6 +1,6 @@
-# Ayah's Dry Clean and Laundry
+# Ayah's Dry Clean and Laundry Shop
 
-> **"Wash, dry, fold, repeat."**
+> **"Wash, dry, fold."**
 
 A lightweight, robust, offline-first transaction logging and management system for laundry and dry cleaning operations in the Philippines.
 

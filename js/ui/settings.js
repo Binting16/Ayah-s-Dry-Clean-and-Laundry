@@ -247,7 +247,7 @@ export async function openSettings(state) {
       <div class="settings-accordion-body">
         <div class="settings-field">
           <label for="setBizName">Business Name</label>
-          <input type="text" id="setBizName" value="${escapeHtml(s.businessName || "Ayah's Dry Clean and Laundry")}">
+          <input type="text" id="setBizName" value="${escapeHtml(s.businessName || "Ayah's Dry Clean and Laundry Shop")}">
         </div>
         <div class="settings-field">
           <label for="setBizAddress">Business Address</label>

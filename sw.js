@@ -1,9 +1,9 @@
 /**
- * Ayah's Dry Clean and Laundry — Service Worker (sw.js)
+ * Ayah's Dry Clean and Laundry Shop — Service Worker (sw.js)
  * Enables complete offline capability, asset caching, and PWA installation.
  */
 
-const CACHE_NAME = 'ayah-laundry-v3.0';
+const CACHE_NAME = 'ayah-laundry-v3.0.1';
 
 const PRECACHE_ASSETS = [
   './',

@@ -12,7 +12,7 @@ export const DEFAULT_SETTINGS = {
   minWeight: 5,
   counter: 0,
   counterYear: new Date().getFullYear(),
-  businessName: "Ayah's Dry Clean and Laundry",
+  businessName: "Ayah's Dry Clean and Laundry Shop",
   businessAddress: "Your Address Here",
   businessTIN: "000-000-000-000",
   businessPhone: "0900 000 0000",

@@ -9,7 +9,7 @@ import { escapeHtml } from '../utils/sanitize.js';
  * @returns {string}
  */
 export function buildReceiptHtml(tx, settings = {}) {
-  const bizName = settings.businessName || "Ayah's Dry Clean and Laundry";
+  const bizName = settings.businessName || "Ayah's Dry Clean and Laundry Shop";
   const bizAddress = settings.businessAddress || 'Your Address Here';
   const bizTIN = settings.businessTIN || '000-000-000-000';
   const bizPhone = settings.businessPhone || '0900 000 0000';
@@ -108,7 +108,7 @@ export function buildReceiptHtml(tx, settings = {}) {
 
       <div class="receipt-footer">
         <p><strong>* Please present this receipt when claiming laundry.</strong></p>
-        <p><em>Wash, dry, fold, repeat.</em></p>
+        <p><em>Wash, dry, fold.</em></p>
       </div>
     </div>
   `;

@@ -1,7 +1,7 @@
 {
-  "name": "Ayah's Dry Clean and Laundry",
+  "name": "Ayah's Dry Clean and Laundry Shop",
   "short_name": "Ayah Laundry",
-  "description": "Counter Point of Sale, BIR Logging & Financial Management for Ayah's Dry Clean and Laundry",
+  "description": "Counter Point of Sale, BIR Logging & Financial Management for Ayah's Dry Clean and Laundry Shop",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

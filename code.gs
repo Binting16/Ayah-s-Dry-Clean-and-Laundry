@@ -1,5 +1,5 @@
 /**
- * Ayah's Dry Clean and Laundry — Google Apps Script Backend (code.gs)
+ * Ayah's Dry Clean and Laundry Shop — Google Apps Script Backend (code.gs)
  * Version: 3.0 (Role-Based Hidden Auth + Yearly Column-Per-Day Color-Coded Cashflow)
  */
 
@@ -198,7 +198,7 @@ function getSettingsSheet() {
       ["minWeight", 5],
       ["counter", 0],
       ["counterYear", new Date().getFullYear()],
-      ["businessName", "Ayah's Dry Clean and Laundry"],
+      ["businessName", "Ayah's Dry Clean and Laundry Shop"],
       ["businessAddress", "Your Address Here"],
       ["businessTIN", "000-000-000-000"],
       ["businessPhone", "0900 000 0000"],
