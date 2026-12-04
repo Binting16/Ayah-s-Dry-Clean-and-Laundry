@@ -32,9 +32,12 @@
 
 4. **Yearly Column-Per-Day Cashflow Sheet (`Money In-Out YYYY`)**:
    - Provisions one cashflow tab per calendar year (`"Money In-Out 2026"`, `"Money In-Out 2027"`, etc.).
-   - Uses **one column per day**:
+   - Uses **one column per day** with **color-coded entries**:
      - Row 1 (`A1`, `B1`, ...): Date (`YYYY-MM-DD`).
-     - Rows `2..N`: Signed entries with note, e.g., `+100 (Delivery / Parcel - Top-up)` or `-200 (Gas & Electricity - LPG refill)`.
+     - Rows `2..N`: Signed entries with note, color-coded in both Google Sheets and the app UI:
+       - **Cash IN** (Green `#DCFCE7` / `#166534`): e.g., `+100 (Delivery / Parcel - Top-up)`
+       - **Initial Budget / Opening Cash** (Blue `#DBEAFE` / `#1E40AF`): e.g., `+500 (Initial Budget - Morning change fund)`
+       - **Cash OUT** (Red `#FEE2E2` / `#991B1B`): e.g., `-200 (Gas & Electricity - LPG refill)`
      - Bottom Cell (`Ax`): Bold daily net total, e.g., `Total: -100` (automatically pushed down and recalculated whenever a new entry is added to that day's column).
    - Completely excluded from BIR sales sheets and BIR CSV exports.
 
