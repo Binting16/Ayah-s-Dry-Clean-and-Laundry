@@ -2,9 +2,7 @@
 
 > **"Wash, dry, fold."**
 
-A lightweight, robust, offline-first transaction logging and management system for laundry and dry cleaning operations in the Philippines.
-
-Designed specifically for counter staff with intuitive touch controls, automated timestamping, complete zero-internet offline operation, and a dedicated BIR records view.
+A simple counter logging system for tracking customer drop-offs, laundry services, and order progress from intake to release.
 
 ---
 
