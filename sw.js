@@ -3,7 +3,7 @@
  * Enables complete offline capability, asset caching, and PWA installation.
  */
 
-const CACHE_NAME = 'ayah-laundry-v2.5.2';
+const CACHE_NAME = 'ayah-laundry-v3.0';
 
 const PRECACHE_ASSETS = [
   './',
@@ -22,6 +22,7 @@ const PRECACHE_ASSETS = [
   './css/receipt.css',
   './css/responsive.css',
   './js/app.js',
+  './js/auth.js',
   './js/config.js',
   './js/db.js',
   './js/state.js',

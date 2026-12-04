@@ -7,6 +7,8 @@ import { openBirView } from './bir.js';
 import { CASHFLOW_CATEGORIES } from '../config.js';
 import { syncManager } from '../sync.js';
 import { exportCashflowToCSV } from '../utils/export.js';
+import { authManager } from '../auth.js';
+import { openRoleSwitchModal } from './header.js';
 
 let appState = null;
 let appDb = null;
@@ -35,13 +37,16 @@ function updateBodyPrintClass(mode) {
 }
 
 export async function openSettings(state) {
+  if (!state || state.currentRole === 'customer') return;
+  const isOwner = state.currentRole === 'owner';
+
   const sidebar = document.getElementById('settingsSidebar');
   if (!sidebar) return;
 
   const s = state.settings || {};
   const todayStr = formatISO(new Date());
 
-  // 1. Calculate private daily collections
+  // 1. Calculate private daily collections (Owner only)
   const allOrders = [...(state.allActive || []), ...(state.allReleased || [])];
   const paidToday = allOrders.filter(t => {
     if (!t.paid) return false;
@@ -52,7 +57,7 @@ export async function openSettings(state) {
   });
   const collectedToday = paidToday.reduce((sum, t) => sum + (Number(t.price) || 0), 0);
 
-  // 2. Calculate today's cashflow expenses
+  // 2. Calculate today's cashflow movements
   const cashflows = await appDb.getCashflow(50);
   const todayCashflows = cashflows.filter(c => c.date === todayStr);
   const expensesToday = todayCashflows
@@ -61,44 +66,78 @@ export async function openSettings(state) {
   const cashInToday = todayCashflows
     .filter(c => c.type === 'IN')
     .reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
-  const netDrawerToday = collectedToday + cashInToday - expensesToday;
+  const budgetToday = todayCashflows
+    .filter(c => c.type === 'BUDGET')
+    .reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
+  const netDrawerToday = collectedToday + budgetToday + cashInToday - expensesToday;
+
+  const renderCashflowRow = (c) => {
+    const t = (c.type || 'OUT').toUpperCase();
+    const badgeClass = t === 'OUT' ? 'cf-badge-out' : (t === 'BUDGET' ? 'cf-badge-budget' : 'cf-badge-in');
+    const sign = t === 'OUT' ? '-' : '+';
+    const label = t === 'BUDGET' ? 'Initial Budget' : c.category;
+    return `
+      <div class="cf-recent-row">
+        <span class="cf-recent-label">
+          <span class="cf-badge ${badgeClass}">${t === 'BUDGET' ? 'BUDGET' : t}</span>
+          ${escapeHtml(label)}${c.notes ? `: ${escapeHtml(c.notes)}` : ''}
+        </span>
+        <strong class="cf-amount-${t.toLowerCase()}">${sign}${formatPHP(c.amount)}</strong>
+      </div>
+    `;
+  };
 
   sidebar.innerHTML = `
     <div class="settings-header">
-      <h2>Manager & Settings</h2>
-      <button class="icon-btn" id="closeSettingsBtn" title="Close Settings">✕</button>
+      <h2>${isOwner ? '👑 Manager & Settings' : '👷 Worker Cashflow'}</h2>
+      <button class="icon-btn" id="closeSettingsBtn" title="Close">✕</button>
     </div>
 
-    <!-- Private Daily Shift & Cash Drawer Summary -->
-    <div class="settings-group" style="background:var(--surface-subtle); padding:14px; border-radius:var(--radius-md); border:1px solid var(--border);">
-      <h3 style="margin-top:0; color:var(--primary-dark);">💰 Daily Shift & Cash Drawer (Private)</h3>
-      <div style="display:flex; justify-content:space-between; margin:8px 0; font-size:0.9rem;">
-        <span>Laundry Collected Today:</span>
-        <strong style="color:var(--success-dark);">${formatPHP(collectedToday)} (${paidToday.length} orders)</strong>
+    ${isOwner ? `
+      <!-- Private Daily Shift & Cash Drawer Summary (Owner Only) -->
+      <div class="settings-group" style="background:var(--surface-subtle); padding:14px; border-radius:var(--radius-md); border:1px solid var(--border);">
+        <h3 style="margin-top:0; color:var(--primary-dark);">💰 Daily Shift & Cash Drawer (Private)</h3>
+        <div style="display:flex; justify-content:space-between; margin:6px 0; font-size:0.9rem;">
+          <span>Laundry Collected Today:</span>
+          <strong style="color:var(--success-dark);">${formatPHP(collectedToday)} (${paidToday.length} orders)</strong>
+        </div>
+        ${budgetToday > 0 ? `
+          <div style="display:flex; justify-content:space-between; margin:6px 0; font-size:0.9rem;">
+            <span>Initial Budget Today:</span>
+            <strong style="color:#1E40AF;">+${formatPHP(budgetToday)}</strong>
+          </div>
+        ` : ''}
+        ${cashInToday > 0 ? `
+          <div style="display:flex; justify-content:space-between; margin:6px 0; font-size:0.9rem;">
+            <span>Cash IN (Top-up):</span>
+            <strong style="color:var(--success-dark);">+${formatPHP(cashInToday)}</strong>
+          </div>
+        ` : ''}
+        <div style="display:flex; justify-content:space-between; margin:6px 0; font-size:0.9rem;">
+          <span>Petty Cash / Delivery Out:</span>
+          <strong style="color:var(--danger);">-${formatPHP(expensesToday)}</strong>
+        </div>
+        <hr style="border:none; border-top:1px dashed var(--border); margin:10px 0;">
+        <div style="display:flex; justify-content:space-between; font-size:1rem;">
+          <span><strong>Net Drawer Cash:</strong></span>
+          <strong style="color:var(--primary-dark); font-family:var(--font-display); font-size:1.25rem;">${formatPHP(netDrawerToday)}</strong>
+        </div>
       </div>
-      <div style="display:flex; justify-content:space-between; margin:8px 0; font-size:0.9rem;">
-        <span>Petty Cash / Delivery Out:</span>
-        <strong style="color:var(--danger);">${formatPHP(expensesToday)}</strong>
-      </div>
-      <hr style="border:none; border-top:1px dashed var(--border); margin:10px 0;">
-      <div style="display:flex; justify-content:space-between; font-size:1rem;">
-        <span><strong>Net Drawer Cash:</strong></span>
-        <strong style="color:var(--primary-dark); font-family:var(--font-display); font-size:1.25rem;">${formatPHP(netDrawerToday)}</strong>
-      </div>
-    </div>
+    ` : ''}
 
-    <!-- Cash In & Out / Petty Cash Logger -->
+    <!-- Cash In & Out / Petty Cash Logger (Worker & Owner) -->
     <div class="settings-group">
-      <h3>🛵 Petty Cash, Parcels & Expenses</h3>
-      <p style="font-size:0.78rem; color:var(--ink-secondary); margin:0 0 10px;">
-        Record parcel rider fees, delivery payments, gas refills, or supplies.
+      <h3>🛵 Money In / Money Out & Initial Budget</h3>
+      <p style="font-size:0.78rem; color:var(--ink-secondary); margin:0 0 6px;">
+        Log starting cash budget, parcel rider fees, deliveries, gas refills, or supplies.
       </p>
 
       <form id="cashflowQuickForm" style="display:flex; flex-direction:column; gap:8px;">
         <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
           <select id="cfType" style="padding:8px; border:1px solid var(--border); border-radius:var(--radius-sm); font-size:0.85rem; background:#fff;">
-            <option value="OUT">Cash OUT (Expense / Delivery)</option>
+            <option value="OUT">Cash OUT (Expense)</option>
             <option value="IN">Cash IN (Top-up)</option>
+            <option value="BUDGET">Initial Budget (Opening Cash)</option>
           </select>
           <input type="number" id="cfAmount" placeholder="Amount (₱)" min="1" step="1" required style="padding:8px; border:1px solid var(--border); border-radius:var(--radius-sm); font-size:0.85rem;">
         </div>
@@ -114,22 +153,27 @@ export async function openSettings(state) {
         </button>
       </form>
 
-      <div id="cashflowRecentList" style="margin-top:10px; max-height:140px; overflow-y:auto; font-size:0.8rem; border:1px solid var(--border); border-radius:var(--radius-sm); padding:6px;">
-        ${cashflows.slice(0, 5).map(c => `
-          <div style="display:flex; justify-content:space-between; padding:4px 0; border-bottom:1px solid var(--border);">
-            <span>${escapeHtml(c.category)}: ${escapeHtml(c.notes || '—')}</span>
-            <strong style="color:${c.type === 'IN' ? 'var(--success-dark)' : 'var(--danger)'}">
-              ${c.type === 'IN' ? '+' : '-'}${formatPHP(c.amount)}
-            </strong>
-          </div>
-        `).join('') || '<div style="color:var(--ink-secondary); text-align:center; padding:6px;">No recent cash movements.</div>'}
+      <div id="cashflowRecentList" style="margin-top:8px; max-height:160px; overflow-y:auto; font-size:0.8rem; border:1px solid var(--border); border-radius:var(--radius-sm); padding:6px;">
+        ${cashflows.slice(0, 5).map(renderCashflowRow).join('') || '<div style="color:var(--ink-secondary); text-align:center; padding:6px;">No recent cash movements.</div>'}
       </div>
 
-      <button type="button" class="btn-secondary" id="btnExportCashflowCsv" style="width:100%; margin-top:8px; min-height:36px; font-size:0.85rem;">
-        📥 Download Cashflow CSV (Separate from BIR)
-      </button>
+      ${isOwner ? `
+        <button type="button" class="btn-secondary" id="btnExportCashflowCsv" style="width:100%; margin-top:4px; min-height:36px; font-size:0.85rem;">
+          📥 Download Cashflow CSV (Separate from BIR)
+        </button>
+      ` : ''}
     </div>
 
+    ${!isOwner ? `
+      <div class="settings-group" style="border-top:1px dashed var(--border); padding-top:14px;">
+        <button type="button" class="btn-primary" id="btnWorkerToOwner" style="width:100%; min-height:40px;">
+          👑 Switch to Owner Mode
+        </button>
+        <span class="help-text">Owner password required to access BIR records, pricing, and cloud sync settings.</span>
+      </div>
+    ` : ''}
+
+    ${isOwner ? `
     <!-- Owner / Accounting Records Link -->
     <div class="settings-group">
       <h3>Tax & Accounting Records</h3>
@@ -302,6 +346,38 @@ export async function openSettings(state) {
         <span class="help-text">Erases all test transactions for ${s.counterYear || new Date().getFullYear()} and resets code counter.</span>
       </div>
     </div>
+
+    <!-- Security & Passwords (Collapsible) -->
+    <div class="settings-accordion ${openAccordions.has('security') ? 'is-open' : ''}" data-accordion-id="security">
+      <button type="button" class="settings-accordion-summary" aria-expanded="${openAccordions.has('security') ? 'true' : 'false'}">
+        <span class="settings-accordion-title">🔐 Security & Passwords</span>
+        <span class="settings-accordion-meta">
+          <span class="settings-accordion-hint">Hidden in Sheet</span>
+          <span class="settings-accordion-chevron">▾</span>
+        </span>
+      </button>
+      <div class="settings-accordion-body">
+        <form id="passwordChangeForm" style="display:flex; flex-direction:column; gap:10px;">
+          <div class="settings-field">
+            <label for="pwdCurrentOwner">Current Owner Password (Required)</label>
+            <input type="password" id="pwdCurrentOwner" placeholder="Enter current owner password" required>
+          </div>
+          <div class="settings-field">
+            <label for="pwdNewEmployee">New Employee Password (Optional)</label>
+            <input type="password" id="pwdNewEmployee" placeholder="Leave blank to keep unchanged">
+          </div>
+          <div class="settings-field">
+            <label for="pwdNewOwner">New Owner Password (Optional)</label>
+            <input type="password" id="pwdNewOwner" placeholder="Leave blank to keep unchanged">
+          </div>
+          <button type="submit" class="btn-primary" style="min-height:38px; font-size:0.85rem;">
+            🔑 Update Passwords
+          </button>
+        </form>
+        <span class="help-text">Passwords are stored as SHA-256 hashes inside a hidden <code>_Auth</code> tab in Google Sheets.</span>
+      </div>
+    </div>
+    ` : ''}
   `;
 
   sidebar.style.display = 'flex';
@@ -311,10 +387,30 @@ export async function openSettings(state) {
     sidebar.style.display = 'none';
   });
 
+  // Wire Worker -> Owner Switch Button
+  sidebar.querySelector('#btnWorkerToOwner')?.addEventListener('click', () => {
+    sidebar.style.display = 'none';
+    openRoleSwitchModal(appState, appDb);
+  });
+
   // Wire Open BIR Button
   sidebar.querySelector('#btnOpenBirFromSettings')?.addEventListener('click', () => {
     sidebar.style.display = 'none';
     openBirView();
+  });
+
+  // Toggle category visibility when Initial Budget is selected
+  const cfTypeEl = sidebar.querySelector('#cfType');
+  const cfCatEl = sidebar.querySelector('#cfCategory');
+  const cfNotesEl = sidebar.querySelector('#cfNotes');
+  cfTypeEl?.addEventListener('change', () => {
+    if (cfTypeEl.value === 'BUDGET') {
+      if (cfCatEl) cfCatEl.style.display = 'none';
+      if (cfNotesEl) cfNotesEl.placeholder = 'Notes (e.g. Morning opening change fund)';
+    } else {
+      if (cfCatEl) cfCatEl.style.display = 'block';
+      if (cfNotesEl) cfNotesEl.placeholder = 'Notes (e.g. Shopee parcel, Rider tip, Gas)';
+    }
   });
 
   // Wire Cashflow Quick Form
@@ -323,14 +419,34 @@ export async function openSettings(state) {
     e.preventDefault();
     const type = document.getElementById('cfType').value;
     const amount = parseFloat(document.getElementById('cfAmount').value) || 0;
-    const category = document.getElementById('cfCategory').value;
+    const category = type === 'BUDGET' ? 'Initial Budget' : document.getElementById('cfCategory').value;
     const notes = document.getElementById('cfNotes').value.trim();
 
     if (amount <= 0) return;
 
     await appDb.addCashflow({ type, amount, category, notes });
-    showToast(`Logged ${type === 'IN' ? 'Cash IN' : 'Expense'}: ${formatPHP(amount)}`, 'success');
+    const toastLabel = type === 'BUDGET' ? 'Initial Budget' : (type === 'IN' ? 'Cash IN' : 'Expense');
+    showToast(`Logged ${toastLabel}: ${formatPHP(amount)}`, 'success');
     openSettings(appState); // refresh drawer
+  });
+
+  // Wire Password Change Form
+  sidebar.querySelector('#passwordChangeForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const currentOwner = document.getElementById('pwdCurrentOwner')?.value || '';
+    const newEmp = document.getElementById('pwdNewEmployee')?.value || '';
+    const newOwner = document.getElementById('pwdNewOwner')?.value || '';
+
+    const res = await authManager.changePasswords(currentOwner, newEmp, newOwner, appDb);
+    if (!res.success) {
+      showToast(res.error || 'Could not update passwords.', 'error');
+      return;
+    }
+
+    document.getElementById('pwdCurrentOwner').value = '';
+    document.getElementById('pwdNewEmployee').value = '';
+    document.getElementById('pwdNewOwner').value = '';
+    showToast('Passwords updated and synced securely!', 'success', 4000);
   });
 
   // Wire Export Cashflow CSV Button
@@ -460,7 +576,7 @@ export async function openSettings(state) {
   });
 
   // Attach change listeners to standard inputs
-  const inputs = sidebar.querySelectorAll('input:not(#cfAmount):not(#cfNotes), select:not(#cfType):not(#cfCategory)');
+  const inputs = sidebar.querySelectorAll('input:not(#cfAmount):not(#cfNotes):not(#pwdCurrentOwner):not(#pwdNewEmployee):not(#pwdNewOwner), select:not(#cfType):not(#cfCategory)');
   inputs.forEach(inp => {
     inp.addEventListener('input', scheduleSave);
     inp.addEventListener('change', scheduleSave);

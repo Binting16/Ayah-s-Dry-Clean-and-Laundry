@@ -49,12 +49,17 @@
         </div>
       </div>
       <div class="header-actions">
-        <div class="sync-status-pill is-synced" id="syncStatusPill" role="status" aria-live="polite">
+        <div class="sync-status-pill is-synced" id="syncStatusPill" role="status" aria-live="polite" style="display: none;">
           <span class="sync-dot"></span>
           <span class="sync-status-text" id="syncStatusText">Synced</span>
           <button type="button" class="btn-sync-now" id="btnSyncNow" title="Sync pending changes now" style="display: none;">Sync Now</button>
         </div>
-        <button class="icon-btn settings-btn" id="settingsBtn" title="Shop Settings & Management" aria-label="Settings">⚙️</button>
+        <button type="button" class="role-badge-btn is-customer" id="btnRoleSwitch" title="Switch Interface Role (Customer / Worker / Owner)">
+          <span id="roleBadgeIcon">👤</span>
+          <span id="roleBadgeText">Customer</span>
+        </button>
+        <button type="button" class="btn-lock-role" id="btnLockCustomer" title="Lock back to Customer Mode" style="display: none;">🔒 Lock</button>
+        <button class="icon-btn settings-btn" id="settingsBtn" title="Cashflow & Management" aria-label="Settings" style="display: none;">⚙️</button>
       </div>
     </header>
 

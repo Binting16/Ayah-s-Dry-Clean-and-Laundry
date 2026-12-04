@@ -1,7 +1,8 @@
 import { db } from './db.js';
 import { state } from './state.js';
 import { syncManager } from './sync.js';
-import { initHeader } from './ui/header.js';
+import { authManager } from './auth.js';
+import { initHeader, updateHeaderRoleUI } from './ui/header.js';
 import { initForm } from './ui/form.js';
 import { initTable, renderTable } from './ui/table.js';
 import { initBir, loadBirData } from './ui/bir.js';
@@ -54,11 +55,12 @@ async function boot() {
   // 4. Fetch initial transactions for current year
   await refreshAllData();
 
-  // 5. Initialize Sync Manager
+  // 5. Initialize Sync Manager & Role Auth (defaults to Customer Mode)
   syncManager.init(db);
+  await authManager.init(db, state);
 
   // 6. Initialize UI Modules
-  initHeader(state);
+  initHeader(state, db);
   initForm(state, db);
   initTable(state, db);
   initBir(state, db);
@@ -66,7 +68,10 @@ async function boot() {
 
   // 7. State change subscriptions
   state.subscribe((s) => {
-    renderTable(s);
+    updateHeaderRoleUI(s);
+    if (s.currentRole !== 'customer') {
+      renderTable(s);
+    }
   });
 
   // 8. Register Service Worker for offline capability & PWA install

@@ -1,6 +1,6 @@
 /**
  * Ayah's Dry Clean and Laundry — Google Apps Script Backend (code.gs)
- * Version: 2.3 (Batch Sync & Offline Resilience)
+ * Version: 3.0 (Role-Based Hidden Auth + Yearly Column-Per-Day Color-Coded Cashflow)
  */
 
 const TIMEZONE = "Asia/Manila";
@@ -63,11 +63,23 @@ function handleRequest(e) {
         break;
 
       case "getCashflow":
-        responseData = { success: true, cashflow: getCashflow(params.limit || 100) };
+        responseData = { success: true, cashflow: getCashflow(params.limit || postData.limit || 100, params.year || postData.year) };
         break;
 
       case "addCashflow":
         responseData = { success: true, entry: addCashflow(postData.entry || {}) };
+        break;
+
+      case "getAuthHashes":
+        responseData = { success: true, hashes: getAuthHashes() };
+        break;
+
+      case "verifyPassword":
+        responseData = { success: true, valid: verifyPassword(postData.role, postData.passwordHash) };
+        break;
+
+      case "updatePasswords":
+        responseData = updatePasswords(postData.ownerCurrentHash, postData.newEmployeeHash, postData.newOwnerHash);
         break;
 
       case "batchSync":
@@ -126,6 +138,9 @@ function processBatchSync(operations) {
         count++;
       } else if (type === "addCashflow") {
         addCashflow(payload.entry || payload);
+        count++;
+      } else if (type === "updatePasswords") {
+        updatePasswords(payload.ownerCurrentHash, payload.newEmployeeHash, payload.newOwnerHash);
         count++;
       }
     } catch (err) {
@@ -200,36 +215,112 @@ function getSettingsSheet() {
   return sheet;
 }
 
-function getOrCreateCashflowSheet() {
+function getOrCreateCashflowSheet(year) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  // Support either 'Money In-Out' or legacy 'Cashflow'
-  let sheet = ss.getSheetByName("Money In-Out") || ss.getSheetByName("Cashflow");
+  const targetYear = year || new Date().getFullYear();
+  const sheetName = "Money In-Out " + targetYear;
+  let sheet = ss.getSheetByName(sheetName);
 
   if (!sheet) {
-    sheet = ss.insertSheet("Money In-Out");
-
-    // Top KPI Summary Block (Rows 1-3)
-    const kpiRows = [
-      ["Total Money IN (PHP)", '=SUMIF(E6:E, "IN", F6:F)'],
-      ["Total Money OUT (PHP)", '=SUMIF(E6:E, "OUT", F6:F)'],
-      ["Net Drawer Balance (PHP)", "=B1-B2"]
-    ];
-    sheet.getRange(1, 1, 3, 2).setValues(kpiRows);
-    sheet.getRange(1, 1, 3, 1).setFontWeight("bold").setBackground("#F1F5F9");
-    sheet.getRange(1, 2, 3, 1).setFontWeight("bold").setNumberFormat("₱#,##0.00");
-    sheet.getRange(3, 1, 1, 2).setBackground("#E6F4F1");
-
-    // Table Headers on Row 5
-    const headers = ["EntryID", "Timestamp", "Date", "Time", "Type", "Amount (PHP)", "Category", "Notes"];
-    sheet.getRange(5, 1, 1, headers.length).setValues([headers]);
-    sheet.getRange(5, 1, 1, headers.length).setBackground("#164F56").setFontColor("#FFFFFF").setFontWeight("bold");
-    sheet.setFrozenRows(5);
-    for (let i = 1; i <= headers.length; i++) {
-      sheet.setColumnWidth(i, 150);
-    }
+    sheet = ss.insertSheet(sheetName);
+    sheet.setFrozenRows(1);
   }
 
   return sheet;
+}
+
+// -----------------------------------------------------------------------------
+// Hidden Auth Sheet (_Auth) & Password Verification
+// -----------------------------------------------------------------------------
+
+function sha256Hex(str) {
+  const rawHash = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(str || ""), Utilities.Charset.UTF_8);
+  return rawHash.map(function(b) {
+    const v = (b < 0 ? b + 256 : b).toString(16);
+    return v.length === 1 ? "0" + v : v;
+  }).join("");
+}
+
+function getOrCreateAuthSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName("_Auth");
+
+  if (!sheet) {
+    sheet = ss.insertSheet("_Auth");
+    sheet.getRange(1, 1, 1, 2).setValues([["Key", "Hash"]]);
+    sheet.getRange(2, 1, 2, 2).setValues([
+      ["employeeHash", sha256Hex("1234")],
+      ["ownerHash", sha256Hex("admin123")]
+    ]);
+  }
+
+  if (!sheet.isSheetHidden()) {
+    sheet.hideSheet();
+  }
+
+  return sheet;
+}
+
+function getAuthHashes() {
+  const sheet = getOrCreateAuthSheet();
+  const data = sheet.getDataRange().getValues();
+  const hashes = {
+    employeeHash: sha256Hex("1234"),
+    ownerHash: sha256Hex("admin123")
+  };
+
+  for (let i = 1; i < data.length; i++) {
+    const key = String(data[i][0] || "").trim();
+    const val = String(data[i][1] || "").trim();
+    if (key === "employeeHash" && val) hashes.employeeHash = val;
+    if (key === "ownerHash" && val) hashes.ownerHash = val;
+  }
+
+  return hashes;
+}
+
+function verifyPassword(role, passwordHash) {
+  const hashes = getAuthHashes();
+  if (role === "owner") {
+    return passwordHash === hashes.ownerHash;
+  }
+  if (role === "worker") {
+    return passwordHash === hashes.employeeHash || passwordHash === hashes.ownerHash;
+  }
+  return false;
+}
+
+function updatePasswords(ownerCurrentHash, newEmployeeHash, newOwnerHash) {
+  const hashes = getAuthHashes();
+  if (ownerCurrentHash !== hashes.ownerHash) {
+    return { success: false, error: "Current owner password is incorrect." };
+  }
+
+  const sheet = getOrCreateAuthSheet();
+  const data = sheet.getDataRange().getValues();
+
+  const updates = {};
+  if (newEmployeeHash) updates.employeeHash = String(newEmployeeHash).trim();
+  if (newOwnerHash) updates.ownerHash = String(newOwnerHash).trim();
+
+  const keys = Object.keys(updates);
+  for (let k = 0; k < keys.length; k++) {
+    const key = keys[k];
+    const val = updates[key];
+    let found = false;
+    for (let i = 1; i < data.length; i++) {
+      if (String(data[i][0]).trim() === key) {
+        sheet.getRange(i + 1, 2).setValue(val);
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
+      sheet.appendRow([key, val]);
+    }
+  }
+
+  return { success: true, hashes: getAuthHashes() };
 }
 
 function getSettings() {
@@ -487,65 +578,153 @@ function clearTestData(year) {
 }
 
 // -----------------------------------------------------------------------------
-// Cashflow Functions
+// Cashflow Functions (Yearly Sheet, One Column Per Day, Color-Coded)
 // -----------------------------------------------------------------------------
 
+function formatSheetDateHeader(val) {
+  if (!val) return "";
+  if (val instanceof Date) {
+    return Utilities.formatDate(val, TIMEZONE, "yyyy-MM-dd");
+  }
+  return String(val).trim();
+}
+
 function addCashflow(entry) {
-  const sheet = getOrCreateCashflowSheet();
   const now = entry.createdAt ? new Date(entry.createdAt) : new Date();
   const dateStr = entry.date || Utilities.formatDate(now, TIMEZONE, "yyyy-MM-dd");
   const timeStr = entry.time || Utilities.formatDate(now, TIMEZONE, "HH:mm:ss");
   const entryId = entry.entryId || ("CF-" + now.getTime().toString(36).toUpperCase());
+  const yr = Number(dateStr.substring(0, 4)) || now.getFullYear();
 
-  const row = [
-    entryId,
-    now.getTime(),
-    dateStr,
-    timeStr,
-    (entry.type || "OUT").toUpperCase(),
-    Number(entry.amount) || 0,
-    entry.category || "General",
-    entry.notes || ""
-  ];
+  const sheet = getOrCreateCashflowSheet(yr);
+  const lastCol = sheet.getLastColumn();
+  let colIndex = -1;
 
-  sheet.appendRow(row);
+  if (lastCol >= 1) {
+    const headerRow = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+    for (let c = 0; c < headerRow.length; c++) {
+      if (formatSheetDateHeader(headerRow[c]) === dateStr) {
+        colIndex = c + 1;
+        break;
+      }
+    }
+  }
+
+  if (colIndex === -1) {
+    colIndex = lastCol + 1;
+    const headerCell = sheet.getRange(1, colIndex);
+    headerCell.setNumberFormat("@");
+    headerCell.setValue(dateStr);
+    headerCell.setBackground("#164F56").setFontColor("#FFFFFF").setFontWeight("bold").setHorizontalAlignment("center");
+    sheet.setColumnWidth(colIndex, 240);
+  }
+
+  // Scan existing rows in this day's column
+  const lastRow = sheet.getLastRow();
+  let insertRow = 2;
+  let runningTotal = 0;
+
+  if (lastRow >= 2) {
+    const colVals = sheet.getRange(2, colIndex, lastRow - 1, 1).getValues();
+    for (let r = 0; r < colVals.length; r++) {
+      const txt = String(colVals[r][0] || "").trim();
+      if (!txt || txt.indexOf("Total:") === 0) {
+        break;
+      }
+      const m = txt.match(/^([+-]?\d+(?:\.\d+)?)/);
+      if (m) {
+        runningTotal += Number(m[1]) || 0;
+      }
+      insertRow = 2 + r + 1;
+    }
+  }
+
+  const rawType = (entry.type || "OUT").toUpperCase();
+  const isOut = rawType === "OUT";
+  const amount = Math.round((Number(entry.amount) || 0) * 100) / 100;
+  const signedAmount = isOut ? -amount : amount;
+  const sign = isOut ? "-" : "+";
+  const label = rawType === "BUDGET" ? "Initial Budget" : (entry.category || "General");
+  const notePart = entry.notes ? (label + " - " + entry.notes) : label;
+  const cellText = sign + amount + " (" + notePart + ")";
+
+  const entryCell = sheet.getRange(insertRow, colIndex);
+  entryCell.setValue(cellText);
+  entryCell.setFontWeight("bold");
+  if (rawType === "OUT") {
+    entryCell.setBackground("#FEE2E2").setFontColor("#991B1B");
+  } else if (rawType === "BUDGET") {
+    entryCell.setBackground("#DBEAFE").setFontColor("#1E40AF");
+  } else {
+    entryCell.setBackground("#DCFCE7").setFontColor("#166534");
+  }
+
+  runningTotal = Math.round((runningTotal + signedAmount) * 100) / 100;
+  const totalCell = sheet.getRange(insertRow + 1, colIndex);
+  totalCell.setValue("Total: " + (runningTotal >= 0 ? "+" : "") + runningTotal);
+  totalCell.setFontWeight("bold");
+  if (runningTotal < 0) {
+    totalCell.setBackground("#FEE2E2").setFontColor("#991B1B");
+  } else {
+    totalCell.setBackground("#E6F4F1").setFontColor("#164F56");
+  }
 
   return {
     entryId,
     createdAt: now.getTime(),
     date: dateStr,
     time: timeStr,
-    type: (entry.type || "OUT").toUpperCase(),
-    amount: Number(entry.amount) || 0,
-    category: entry.category || "General",
+    type: rawType,
+    amount: amount,
+    category: label,
     notes: entry.notes || ""
   };
 }
 
-function getCashflow(limit) {
-  const sheet = getOrCreateCashflowSheet();
-  const data = sheet.getDataRange().getValues();
-  if (data.length <= 1) return [];
+function getCashflow(limit, year) {
+  const targetYear = year || new Date().getFullYear();
+  const sheet = getOrCreateCashflowSheet(targetYear);
+  const lastRow = sheet.getLastRow();
+  const lastCol = sheet.getLastColumn();
+  if (lastRow <= 1 || lastCol < 1) return [];
 
+  const data = sheet.getRange(1, 1, lastRow, lastCol).getValues();
   const results = [];
-  for (let i = 1; i < data.length; i++) {
-    const row = data[i];
-    const entryId = String(row[0] || "").trim();
-    if (!entryId || !entryId.startsWith("CF-")) continue;
 
-    results.push({
-      entryId: entryId,
-      createdAt: Number(row[1]),
-      date: String(row[2]),
-      time: String(row[3]),
-      type: String(row[4]).toUpperCase(),
-      amount: Number(row[5]) || 0,
-      category: String(row[6]),
-      notes: String(row[7])
-    });
+  for (let c = lastCol - 1; c >= 0; c--) {
+    const dateStr = formatSheetDateHeader(data[0][c]);
+    if (!dateStr) continue;
+
+    for (let r = lastRow - 1; r >= 1; r--) {
+      const txt = String(data[r][c] || "").trim();
+      if (!txt || txt.indexOf("Total:") === 0) continue;
+
+      const m = txt.match(/^([+-]?\d+(?:\.\d+)?)\s*\((.*)\)$/);
+      if (!m) continue;
+
+      const signed = Number(m[1]) || 0;
+      const inside = m[2] || "";
+      const sepIdx = inside.indexOf(" - ");
+      const category = sepIdx !== -1 ? inside.substring(0, sepIdx).trim() : inside.trim();
+      const notes = sepIdx !== -1 ? inside.substring(sepIdx + 3).trim() : "";
+
+      let type = signed < 0 ? "OUT" : "IN";
+      if (category === "Initial Budget") type = "BUDGET";
+
+      results.push({
+        entryId: "CF-" + dateStr + "-" + r + "-" + c,
+        createdAt: new Date(dateStr + "T12:00:00+08:00").getTime(),
+        date: dateStr,
+        time: "",
+        type: type,
+        amount: Math.abs(signed),
+        category: category || "General",
+        notes: notes
+      });
+    }
   }
 
-  return results.reverse().slice(0, Number(limit) || 100);
+  return results.slice(0, Number(limit) || 100);
 }
 
 // -----------------------------------------------------------------------------

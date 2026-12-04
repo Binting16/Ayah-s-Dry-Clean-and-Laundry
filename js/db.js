@@ -413,14 +413,15 @@ export const db = {
     const dateStr = formatISO(now);
     const timeStr = formatTime(now);
 
+    const rawType = (entry.type || 'OUT').toUpperCase();
     const record = {
       entryId,
       createdAt: now.getTime(),
       date: dateStr,
       time: timeStr,
-      type: (entry.type || 'OUT').toUpperCase(),
+      type: rawType,
       amount: Number(entry.amount) || 0,
-      category: entry.category || 'General',
+      category: rawType === 'BUDGET' ? 'Initial Budget' : (entry.category || 'General'),
       notes: entry.notes || ''
     };
 
@@ -441,11 +442,12 @@ export const db = {
   /**
    * Fetch cashflow entries
    * @param {number} [limit=100]
+   * @param {number} [year]
    */
-  async getCashflow(limit = 100) {
+  async getCashflow(limit = 100, year = new Date().getFullYear()) {
     if (mode === 'google-sheets' && navigator.onLine) {
       try {
-        const res = await callSheetsApi('getCashflow', { limit });
+        const res = await callSheetsApi('getCashflow', { limit, year });
         if (res && Array.isArray(res.cashflow)) {
           setLocal(KEY_CASHFLOW, res.cashflow);
           return res.cashflow;
@@ -457,6 +459,41 @@ export const db = {
 
     const list = getLocal(KEY_CASHFLOW, []);
     return list.slice(0, limit);
+  },
+
+  /**
+   * Fetch SHA-256 auth hashes from hidden _Auth sheet
+   */
+  async getAuthHashes() {
+    if (mode !== 'google-sheets' || !navigator.onLine) return null;
+    const res = await callSheetsApi('getAuthHashes');
+    return res && res.hashes ? res.hashes : null;
+  },
+
+  /**
+   * Verify password hash against hidden _Auth sheet
+   */
+  async verifyPassword(role, passwordHash) {
+    const res = await callSheetsApi('verifyPassword', { role, passwordHash });
+    return Boolean(res && res.valid);
+  },
+
+  /**
+   * Update employee / owner password hashes in hidden _Auth sheet (or queue offline)
+   */
+  async updatePasswords(ownerCurrentHash, newEmployeeHash, newOwnerHash) {
+    if (webAppUrl && webAppUrl !== 'REPLACE_ME_WITH_APPS_SCRIPT_WEBAPP_URL') {
+      if (navigator.onLine) {
+        try {
+          const res = await callSheetsApi('updatePasswords', { ownerCurrentHash, newEmployeeHash, newOwnerHash });
+          if (res && res.success) return res;
+        } catch (e) {
+          console.warn('Direct updatePasswords failed, queuing offline:', e);
+        }
+      }
+      syncManager.enqueue('updatePasswords', { ownerCurrentHash, newEmployeeHash, newOwnerHash });
+    }
+    return { success: true };
   },
 
   /**

@@ -209,16 +209,65 @@ export function initForm(state, db) {
       appState.allActive.unshift(newTx);
       appState.notify();
 
-      // Toast with instant receipt print action
-      showToast(`Order ${newTx.code} added successfully!`, 'success', 6000, [
-        {
-          label: '🖨️ Print Receipt',
-          onClick: () => printReceipt(newTx, appState.settings)
-        }
-      ]);
+      if (appState.currentRole === 'customer') {
+        showCustomerConfirmationModal(newTx, appState.settings);
+      } else {
+        // Toast with instant receipt print action for Worker/Owner
+        showToast(`Order ${newTx.code} added successfully!`, 'success', 6000, [
+          {
+            label: '🖨️ Print Receipt',
+            onClick: () => printReceipt(newTx, appState.settings)
+          }
+        ]);
+      }
     } catch (err) {
       console.error('Failed to add transaction:', err);
       showToast('Could not save transaction. Please check connection.', 'error');
     }
+  });
+}
+
+function showCustomerConfirmationModal(tx, settings) {
+  const overlay = document.getElementById('modalOverlay');
+  if (!overlay) return;
+
+  const gcashInfo = settings?.gcashNumber
+    ? `<div class="cust-confirm-pay"><strong>GCash:</strong> ${escapeHtml(settings.gcashNumber)} ${settings.gcashName ? `(${escapeHtml(settings.gcashName)})` : ''}</div>`
+    : '';
+  const mayaInfo = settings?.mayaNumber
+    ? `<div class="cust-confirm-pay"><strong>Maya:</strong> ${escapeHtml(settings.mayaNumber)}</div>`
+    : '';
+
+  overlay.innerHTML = `
+    <div class="modal-card" role="dialog" aria-modal="true" style="max-width:400px; text-align:center;">
+      <div style="font-size:2.4rem; margin-bottom:6px;">🧺✅</div>
+      <h3 class="modal-title" style="margin-bottom:6px;">Drop-off Received!</h3>
+      <p class="modal-message" style="margin-bottom:14px;">
+        Thank you, <strong>${escapeHtml(tx.name)}</strong>. Please keep your receipt code:
+      </p>
+
+      <div class="cust-confirm-box">
+        <div class="cust-confirm-code">${escapeHtml(tx.code)}</div>
+        <div class="cust-confirm-meta">${tx.weight} kg · ${tx.type === 'express' ? 'Express' : 'Regular'} · ${tx.paid ? 'PAID' : 'UNPAID'}</div>
+        <div class="cust-confirm-total">Total: ${formatPHP(tx.price)}</div>
+        ${gcashInfo}
+        ${mayaInfo}
+      </div>
+
+      <div class="modal-actions" style="justify-content:center; margin-top:16px;">
+        <button type="button" class="btn-primary" id="btnCloseCustomerConfirm" style="min-width:160px;">Done</button>
+      </div>
+    </div>
+  `;
+
+  overlay.style.display = 'flex';
+  const closeFn = () => {
+    overlay.style.display = 'none';
+    overlay.innerHTML = '';
+  };
+
+  overlay.querySelector('#btnCloseCustomerConfirm')?.addEventListener('click', closeFn);
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) closeFn();
   });
 }

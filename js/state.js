@@ -4,6 +4,7 @@ import { DEFAULT_SETTINGS } from './config.js';
  * Global reactive state container (v2.2)
  */
 export const state = {
+  currentRole: 'customer',  // 'customer' | 'worker' | 'owner'
   currentView: 'log',       // 'log' | 'bir'
   selectedYear: new Date().getFullYear(),
   transactions: [],         // Visible filtered transactions for the active tab/view
